@@ -6,6 +6,7 @@ from fastapi.responses import StreamingResponse
 import redis.asyncio as redis
 
 from core.security import get_current_user
+from utils.cors import resolve_cors_origin
 
 router = APIRouter()
 
@@ -45,14 +46,19 @@ async def event_generator(user_id: str, request: Request):
 
 @router.get("/alerts")
 async def sse_alerts(request: Request, current_user: str = Depends(get_current_user)):
+    headers = {
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",  # Disable buffering for Nginx if used
+        "Vary": "Origin",
+    }
+    allowed_origin = resolve_cors_origin(request.headers.get("origin"))
+    if allowed_origin:
+        headers["Access-Control-Allow-Origin"] = allowed_origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+
     return StreamingResponse(
-        event_generator(current_user, request), 
+        event_generator(current_user, request),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no", # Disable buffering for Nginx if used
-            "Access-Control-Allow-Origin": "http://localhost:3000",
-            "Access-Control-Allow-Credentials": "true"
-        }
+        headers=headers,
     )

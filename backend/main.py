@@ -49,11 +49,15 @@ import database as db
 import anilist as al
 from core.metadata_engine import MetadataEngine
 from core.security import get_current_user
+from utils.cors import get_allowed_origins
 from utils.image_utils import upscale_image_url
 from utils.rate_limiter import anilist_limiter  # Phase 2: shared rate limiter
 
 IS_PROD = os.getenv("ENVIRONMENT", "development").lower() == "production"
-print(f"!!! [SYSTEM] Running in {'PRODUCTION' if IS_PROD else 'DEVELOPMENT'} mode (Cookie Secure: {IS_PROD}) !!!")
+_raw_samesite = os.getenv("COOKIE_SAMESITE", "lax").strip().lower()
+COOKIE_SAMESITE = _raw_samesite if _raw_samesite in {"lax", "strict", "none"} else "lax"
+COOKIE_SECURE = IS_PROD or COOKIE_SAMESITE == "none"
+print(f"!!! [SYSTEM] Running in {'PRODUCTION' if IS_PROD else 'DEVELOPMENT'} mode (Cookie Secure: {COOKIE_SECURE}, SameSite: {COOKIE_SAMESITE}) !!!")
 
 # Initialize Sentry
 sentry_dsn = os.getenv("SENTRY_DSN")
@@ -141,10 +145,9 @@ async def lifespan(app: FastAPI):
 limiter = Limiter(key_func=get_remote_address)
 app = FastAPI(title="Anime Tracker API", lifespan=lifespan)
 
-origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=get_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -212,7 +215,7 @@ async def upload_image(file: UploadFile = File(...)):
             raise HTTPException(status_code=413, detail="Image must be under 5 MB")
         f.write(content)
     
-    BACKEND_BASE_URL = os.getenv("BACKEND_BASE_URL", "http://localhost:8000")
+    BACKEND_BASE_URL = os.getenv("BACKEND_BASE_URL", "http://localhost:8000").rstrip("/")
     return {"url": f"{BACKEND_BASE_URL}/uploads/{new_filename}"}
  
 
@@ -224,16 +227,6 @@ async def validation_exception_handler(request, exc):
     print(f"!!! [BACKEND 422] Validation Error at {request.url.path} !!!")
     print(f"Details: {exc.errors()}")
     return JSONResponse(status_code=422, content={"detail": exc.errors()})
-
-# Setup CORS for Next.js frontend
-frontend_origin = os.getenv("CORS_ORIGIN", "http://localhost:3000")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[frontend_origin, "http://localhost:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 
 from core.security import create_access_token, create_refresh_token, get_current_user, verify_password
@@ -284,9 +277,9 @@ def login(user: UserLogin, request: Request, response: Response):
         access_token = create_access_token(data={"sub": user.username})
         refresh_token = create_refresh_token(data={"sub": user.username})
         
-        # Set HttpOnly Cookies with global path (Adaptive Secure flag)
-        response.set_cookie(key="access_token", value=access_token, httponly=True, secure=IS_PROD, samesite="lax", max_age=3600, path="/")
-        response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=IS_PROD, samesite="lax", max_age=3600*24*7, path="/")
+        # Set HttpOnly Cookies with global path (Adaptive Secure & SameSite flags)
+        response.set_cookie(key="access_token", value=access_token, httponly=True, secure=COOKIE_SECURE, samesite=COOKIE_SAMESITE, max_age=3600, path="/")
+        response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=COOKIE_SECURE, samesite=COOKIE_SAMESITE, max_age=3600*24*7, path="/")
         
         return {"message": "Login successful", "username": user.username}
     
@@ -329,8 +322,8 @@ def refresh_token(request: Request, response: Response):
 
         access_token = create_access_token(data={"sub": username})
         # SEC-005: Add secure=True (Adaptive) to refresh cookies
-        response.set_cookie(key="access_token", value=access_token, httponly=True, secure=IS_PROD, samesite="lax", max_age=3600, path="/")
-        response.set_cookie(key="refresh_token", value=token, httponly=True, secure=IS_PROD, samesite="lax", max_age=7*24*60*60, path="/")
+        response.set_cookie(key="access_token", value=access_token, httponly=True, secure=COOKIE_SECURE, samesite=COOKIE_SAMESITE, max_age=3600, path="/")
+        response.set_cookie(key="refresh_token", value=token, httponly=True, secure=COOKIE_SECURE, samesite=COOKIE_SAMESITE, max_age=7*24*60*60, path="/")
         
         return {"message": "Token refreshed successfully"}
     except Exception as e:
@@ -345,8 +338,8 @@ def logout(request: Request, response: Response, current_user: str = Depends(get
         cache.set_sync(f"blocked_token:{refresh_token}", "revoked", ttl=7*24*3600)
     
     # Securely clear cookies
-    response.delete_cookie(key="access_token", path="/", httponly=True, secure=IS_PROD, samesite="lax")
-    response.delete_cookie(key="refresh_token", path="/", httponly=True, secure=IS_PROD, samesite="lax")
+    response.delete_cookie(key="access_token", path="/", httponly=True, secure=COOKIE_SECURE, samesite=COOKIE_SAMESITE)
+    response.delete_cookie(key="refresh_token", path="/", httponly=True, secure=COOKIE_SECURE, samesite=COOKIE_SAMESITE)
     return {"message": "Logged out securely"}
 
 # --- User Profile ---

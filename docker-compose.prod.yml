@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   db:
     image: postgres:15-alpine
@@ -9,8 +7,11 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-roninhub}
-    ports:
-      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-user} -d ${POSTGRES_DB:-roninhub}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     volumes:
       - postgres_data_prod:/var/lib/postgresql/data
 
@@ -18,34 +19,66 @@ services:
     image: redis:7-alpine
     container_name: roninhub-redis-prod
     restart: always
-    ports:
-      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   backend:
     build: ./backend
     container_name: roninhub-backend-prod
     restart: always
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-roninhub}
       - REDIS_URL=redis://redis:6379/0
-      - SENTRY_DSN=${SENTRY_DSN}
+      - SENTRY_DSN=${SENTRY_DSN:-}
       - JWT_SECRET=${JWT_SECRET}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - COOKIE_SAMESITE=${COOKIE_SAMESITE:-lax}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
+      - BACKEND_BASE_URL=${BACKEND_BASE_URL:-http://localhost:8000}
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:-}
     ports:
       - "8000:8000"
     volumes:
       - ./backend/uploads:/app/uploads
 
+  worker:
+    build: ./backend
+    container_name: roninhub-worker-prod
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-roninhub}
+      - REDIS_URL=redis://redis:6379/0
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - JWT_SECRET=${JWT_SECRET}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+    command: ["arq", "core.worker.WorkerSettings"]
+
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api}
     container_name: roninhub-frontend-prod
     restart: always
     depends_on:
       - backend
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000/api
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000/api}
+      - INTERNAL_API_URL=${INTERNAL_API_URL:-http://backend:8000/api}
+      - JWT_SECRET=${JWT_SECRET}
       - NODE_ENV=production
     ports:
       - "3000:3000"
