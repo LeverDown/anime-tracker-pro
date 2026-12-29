@@ -388,12 +388,15 @@ class WorkerSettings:
     functions = [sync_external_library, dispatch_notification, fetch_missing_metadata, compute_user_genre_weights]
 
     cron_jobs = [
-        cron(check_upcoming_episodes, minute=set(range(60))),
+        # Run every 5 minutes (covers the 15-min airing window while reducing DB/Redis wakeups)
+        cron(check_upcoming_episodes, minute=set(range(0, 60, 5))),
         cron(refresh_seasonal_cache, hour=set([0, 6, 12, 18]), minute=0)
     ]
     redis_settings = RedisSettings.from_dsn(os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0"))
     on_startup = startup
     on_shutdown = shutdown
     max_jobs = 10
+    # Reduce idle Redis polling frequency for free-tier Redis/compute efficiency
+    poll_delay = float(os.getenv("ARQ_POLL_DELAY", 15))
     # 500 titles * 2s sleep = 1000s. Default 60s would kill large imports prematurely.
     job_timeout = 3600

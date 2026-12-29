@@ -13,38 +13,32 @@ class CacheManager:
         self.default_ttl = default_ttl
         self.use_redis = True # Kept for backwards compatibility if referenced elsewhere
         
-        # Resolve Redis address
+        # Resolve Redis address (supports auth credentials, db index, and rediss:// TLS)
         redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-        
+
         try:
             url = urlparse(redis_url)
             host = url.hostname or 'localhost'
             port = url.port or 6379
-            db = int(url.path[1:]) if url.path and len(url.path) > 1 else 0
         except Exception:
             host = host or 'localhost'
             port = port or 6379
-            db = db
 
         try:
             # Sync client for synchronous routes running in threadpool
-            self.redis_sync_client = redis.Redis(
-                host=host, 
-                port=port, 
-                db=db, 
-                socket_connect_timeout=2,
-                socket_timeout=2,
+            self.redis_sync_client = redis.from_url(
+                redis_url,
+                socket_connect_timeout=5,
+                socket_timeout=5,
                 decode_responses=True
             )
             self.redis_sync_client.ping()
 
             # Async client for FastAPI async routes
-            self.redis_client = aioredis.Redis(
-                host=host,
-                port=port,
-                db=db,
-                socket_connect_timeout=2,
-                socket_timeout=2,
+            self.redis_client = aioredis.from_url(
+                redis_url,
+                socket_connect_timeout=5,
+                socket_timeout=5,
                 decode_responses=True
             )
             logger.info(f"✅ Redis Cache (Sync & Async) initialized successfully at {host}:{port}")
