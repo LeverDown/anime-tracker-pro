@@ -49,9 +49,9 @@ def upgrade() -> None:
     op.drop_table('activity_log')
     op.drop_table('friends')
     op.create_foreign_key(None, 'notifications', 'users', ['username'], ['username'], ondelete='CASCADE')
-    op.add_column('users', sa.Column('is_public', sa.Boolean(), nullable=False))
-    op.add_column('users', sa.Column('timezone', sa.String(), nullable=False))
-    op.add_column('users', sa.Column('is_admin', sa.Boolean(), nullable=False))
+    op.add_column('users', sa.Column('is_public', sa.Boolean(), server_default=sa.text('true'), nullable=False))
+    op.add_column('users', sa.Column('timezone', sa.String(), server_default='UTC', nullable=False))
+    op.add_column('users', sa.Column('is_admin', sa.Boolean(), server_default=sa.text('false'), nullable=False))
     op.alter_column('watch_history', 'anime_id',
                existing_type=sa.INTEGER(),
                type_=sa.UUID(),

@@ -112,21 +112,25 @@ async def lifespan(app: FastAPI):
         print("[System] Database migrations applied successfully.")
     except Exception as e:
         err_msg = str(e)
-        # DuplicateTable means tables exist but alembic_version table is absent/empty
-        # — the DB was created via create_all (or a prior crash) without tracking.
-        # Safe fix: stamp to head so Alembic records the current state, then upgrade.
-        if "DuplicateTable" in err_msg or "already exists" in err_msg:
+        # Only auto-stamp if alembic_version has no recorded revision (e.g., schema was
+        # previously created via create_all). Never mask failures in tracked migrations.
+        current_rev = None
+        try:
+            with db.engine.connect() as conn:
+                current_rev = MigrationContext.configure(conn).get_current_revision()
+        except Exception:
+            pass
+
+        if current_rev is None and ("DuplicateTable" in err_msg or "already exists" in err_msg):
             print(f"[System] Untracked schema detected ({type(e).__name__}). Stamping to head and re-running migrations...")
             try:
                 alembic.command.stamp(alembic_cfg, "head")
                 alembic.command.upgrade(alembic_cfg, "head")
                 print("[System] Database stamped and migrations applied successfully.")
             except Exception as stamp_err:
-                # After stamp, upgrade should be a no-op. If it still fails, something is genuinely wrong.
                 print(f"[System] CRITICAL: Migrations failed after stamp: {stamp_err}")
                 raise RuntimeError(f"Database migration unrecoverable: {stamp_err}") from stamp_err
         else:
-            # Unknown error — crash so we don't silently run against a broken DB.
             print(f"[System] CRITICAL: Alembic upgrade failed: {e}")
             raise RuntimeError(f"Database migration failed: {e}") from e
     

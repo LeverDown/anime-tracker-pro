@@ -25,4 +25,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
-    op.drop_index('ix_user_anime_list_anime_id', table_name='user_anime_list')
+    op.execute("DROP INDEX IF EXISTS ix_user_anime_list_anime_id")
