@@ -1,16 +1,26 @@
 import axios from 'axios';
 import * as Sentry from "@sentry/nextjs";
 
+const isServer = typeof window === 'undefined';
+const baseURL = isServer 
+  ? (process.env.INTERNAL_API_URL || 'http://backend:8000/api') 
+  : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api');
+
 const axiosInstance = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api',
+  baseURL,
   timeout: 30000,
   withCredentials: true,
 });
 
-let isRefreshing = false;
-let failedQueue: any[] = [];
+interface QueuedPromise {
+  resolve: (value?: unknown) => void;
+  reject: (reason?: unknown) => void;
+}
 
-const processQueue = (error: any, token: string | null = null) => {
+let isRefreshing = false;
+let failedQueue: QueuedPromise[] = [];
+
+const processQueue = (error: unknown, token: string | null = null) => {
   failedQueue.forEach(prom => {
     if (error) {
       prom.reject(error);
@@ -42,7 +52,7 @@ axiosInstance.interceptors.response.use(
       if (isRefreshing) {
         return new Promise(function(resolve, reject) {
           failedQueue.push({ resolve, reject });
-        }).then(token => {
+        }).then(() => {
           return axiosInstance(originalRequest);
         }).catch(err => {
           return Promise.reject(err);

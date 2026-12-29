@@ -28,15 +28,18 @@ export function useBacklogFilter(entries: BacklogEntry[]) {
     return Array.from(set).sort();
   }, [entries]);
 
-  // Filtered pool (for roulette + filter display)
-  const filteredEntries = useMemo(() => {
-    const base = activeGenres.includes('ALL')
+  // Genre-filtered pool (used by Neural Roulette without sorting overhead)
+  const genreFilteredEntries = useMemo(() => {
+    return activeGenres.includes('ALL')
       ? entries
       : entries.filter((e) =>
           e.genres.some((g) => activeGenres.includes(g))
         );
+  }, [entries, activeGenres]);
 
-    return [...base].sort((a, b) => {
+  // Sorted + genre-filtered entries (used by Full Backlog Dump table)
+  const filteredEntries = useMemo(() => {
+    return [...genreFilteredEntries].sort((a, b) => {
       switch (sortMode) {
         case 'EPS_ASC':       return a.episodes - b.episodes;
         case 'EPS_DESC':      return b.episodes - a.episodes;
@@ -45,12 +48,13 @@ export function useBacklogFilter(entries: BacklogEntry[]) {
         default:              return a.rank - b.rank;
       }
     });
-  }, [entries, sortMode, activeGenres]);
+  }, [genreFilteredEntries, sortMode]);
 
   return {
     sortMode,   setSortMode,
     activeGenres, toggleGenre,
     allGenres,
+    genreFilteredEntries,
     filteredEntries,
   };
 }

@@ -1,9 +1,10 @@
 "use client";
 
 import React from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion, Variants } from 'framer-motion';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Season } from '@/types/seasonal';
-import { chronosVariants } from '@/animations/motions';
+import { RDS_EASE_EXPO } from '@/animations/motions';
 
 interface ChronosSliderProps {
   activeSector: Season;
@@ -14,6 +15,15 @@ interface ChronosSliderProps {
 
 const SEASONS: Season[] = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
 
+const MIN_YEAR = new Date().getFullYear() - 10;
+const MAX_YEAR = new Date().getFullYear() + 1;
+
+const SEASON_ICON: Record<Season, string> = {
+  WINTER: '❄',
+  SPRING: '🌸',
+  SUMMER: '☀',
+  FALL: '🍂',
+};
 
 export const ChronosSlider: React.FC<ChronosSliderProps> = ({
   activeSector,
@@ -24,25 +34,51 @@ export const ChronosSlider: React.FC<ChronosSliderProps> = ({
   const reduced = useReducedMotion();
   const dur = (n: number) => reduced ? 0 : n;
 
-  // Clone variants to apply reduced motion if needed
-  const variants = {
-    ...chronosVariants,
+  const variants: Variants = {
+    enter: (dir: number) => ({
+      x: dir > 0 ? 48 : -48,
+      opacity: 0
+    }),
     center: {
-      ...chronosVariants.center,
-      transition: { ...(chronosVariants.center as any)?.transition, duration: dur(0.26) }
+      x: 0,
+      opacity: 1,
+      transition: { duration: dur(0.26), ease: RDS_EASE_EXPO }
     },
-    exit: (dir: number) => {
-      const baseExit = typeof chronosVariants.exit === 'function' ? (chronosVariants.exit as any)(dir, {}, {}) : chronosVariants.exit;
-      return {
-        ...(baseExit as any),
-        transition: { duration: dur(0.16) }
-      };
-    }
+    exit: (dir: number) => ({
+      x: dir < 0 ? 48 : -48,
+      opacity: 0,
+      transition: { duration: dur(0.16) }
+    })
   };
 
   const handleSeasonClick = (season: Season) => {
     onSectorChange(season, activeYear);
   };
+
+  const changeYear = (delta: number) => {
+    const next = activeYear + delta;
+    if (next < MIN_YEAR || next > MAX_YEAR) return;
+    onSectorChange(activeSector, next);
+  };
+
+  const canGoBack    = activeYear > MIN_YEAR;
+  const canGoForward = activeYear < MAX_YEAR;
+
+  const arrowStyle = (enabled: boolean): React.CSSProperties => ({
+    background: 'none',
+    border: '1px solid',
+    borderColor: enabled ? 'var(--sector-active-border)' : 'var(--hud-footer-border)',
+    color: enabled ? 'var(--sector-label-active)' : 'var(--text-dark)',
+    cursor: enabled ? 'pointer' : 'not-allowed',
+    padding: '0 10px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '100%',
+    transition: 'all 150ms',
+    flexShrink: 0,
+    opacity: enabled ? 1 : 0.3,
+  });
 
   return (
     <div style={{
@@ -50,10 +86,54 @@ export const ChronosSlider: React.FC<ChronosSliderProps> = ({
       borderBottom: 'var(--sector-border)',
       padding: '10px 14px',
       display: 'flex',
+      alignItems: 'stretch',
       gap: '4px',
       position: 'relative',
-      overflow: 'hidden'
+      overflow: 'hidden',
     }}>
+      {/* Year back arrow */}
+      <button
+        onClick={() => changeYear(-1)}
+        disabled={!canGoBack}
+        style={arrowStyle(canGoBack)}
+        title={canGoBack ? `Go to ${activeYear - 1}` : 'Cannot go further back'}
+      >
+        <ChevronLeft size={14} />
+      </button>
+
+      {/* Year label */}
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '0 12px',
+        fontFamily: 'var(--font-mono)',
+        fontSize: '13px',
+        fontWeight: 900,
+        color: 'var(--sector-year-active)',
+        letterSpacing: '0.1em',
+        flexShrink: 0,
+        border: '1px solid var(--hud-footer-border)',
+        minWidth: '64px',
+        userSelect: 'none',
+      }}>
+        {activeYear}
+      </div>
+
+      {/* Forward arrow */}
+      <button
+        onClick={() => changeYear(1)}
+        disabled={!canGoForward}
+        style={arrowStyle(canGoForward)}
+        title={canGoForward ? `Go to ${activeYear + 1}` : 'Cannot navigate to future seasons'}
+      >
+        <ChevronRight size={14} />
+      </button>
+
+      {/* Divider */}
+      <div style={{ width: '1px', background: 'var(--hud-footer-border)', margin: '0 4px', flexShrink: 0 }} />
+
+      {/* Season tabs */}
       <AnimatePresence mode="wait" custom={direction}>
         <motion.div
           key={`${activeSector}-${activeYear}`}
@@ -64,8 +144,8 @@ export const ChronosSlider: React.FC<ChronosSliderProps> = ({
           exit="exit"
           style={{
             display: 'flex',
-            width: '100%',
-            gap: '4px'
+            flex: 1,
+            gap: '4px',
           }}
         >
           {SEASONS.map((season) => {
@@ -85,28 +165,19 @@ export const ChronosSlider: React.FC<ChronosSliderProps> = ({
                   transition: 'all 150ms',
                   background: isActive ? 'var(--sector-active-bg)' : 'hsla(var(--primary-hsl) / 0)',
                   borderColor: isActive ? 'var(--sector-active-border)' : 'hsla(var(--primary-hsl) / 0)',
-                  position: 'relative'
+                  position: 'relative',
                 }}
               >
                 <span style={{
                   fontFamily: 'var(--font-mono)',
-                  fontSize: '13px',
+                  fontSize: '11px',
                   fontWeight: 900,
                   letterSpacing: '0.08em',
                   textTransform: 'uppercase',
                   color: isActive ? 'var(--sector-label-active)' : 'var(--sector-label-inactive)',
-                  display: 'block'
-                }}>
-                  {season}
-                </span>
-                <span style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
                   display: 'block',
-                  marginTop: '2px',
-                  color: isActive ? 'var(--sector-year-active)' : 'var(--sector-year-inactive)'
                 }}>
-                  {activeYear}
+                  {SEASON_ICON[season]} {season}
                 </span>
                 {isActive && (
                   <motion.div

@@ -24,11 +24,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }): JSX.Element
     const hydrateSession = async () => {
       const saved = localStorage.getItem("username");
       if (saved) {
-        setUser(saved);
-        
         // SESSION_HYDRATION_PROTOCOL: Proactively refresh token on load
         try {
           await api.post('/auth/refresh');
+          setUser(saved);
           console.log("SESSION_HYDRATED_SUCCESSFULLY");
         } catch (err) {
           console.warn("SESSION_HYDRATION_FAILED // REDIRECTING_TO_IDENTITY_CORE");

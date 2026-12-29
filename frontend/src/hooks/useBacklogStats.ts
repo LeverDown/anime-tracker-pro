@@ -7,7 +7,10 @@ export function useBacklogStats(
 ): BacklogStats {
   return useMemo(() => {
     const nodeCount     = entries.length;
-    const totalEpisodes = entries.reduce((s, e) => s + (e.episodes - e.watchedEpisodes), 0);
+    const totalEpisodes = entries.reduce(
+      (s, e) => s + Math.max(0, (e.episodes ?? 0) - (e.watchedEpisodes ?? 0)),
+      0
+    );
     const totalDays     = watchRatePerDay > 0
       ? totalEpisodes / watchRatePerDay
       : 0;
@@ -18,11 +21,18 @@ export function useBacklogStats(
       : 0;
     const nextNode      = entries.length > 0 ? entries[0] : null;
 
-    // Threat level based on total weeks
-    const threatLevel: BacklogStats['threatLevel'] =
-      totalWeeks < 4  ? 'LOW'      :
-      totalWeeks < 12 ? 'MEDIUM'   :
-      totalWeeks < 26 ? 'HIGH'     : 'CRITICAL';
+    // Threat level considers both total time debt and queue node count
+    // (so many 0/TBA-episode series don't falsely report LOW)
+    const timeRank =
+      totalWeeks < 4  ? 0 :
+      totalWeeks < 12 ? 1 :
+      totalWeeks < 26 ? 2 : 3;
+    const nodeRank =
+      nodeCount < 15 ? 0 :
+      nodeCount < 30 ? 1 :
+      nodeCount < 50 ? 2 : 3;
+    const levels: BacklogStats['threatLevel'][] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+    const threatLevel = levels[Math.max(timeRank, nodeRank)];
 
     return {
       nodeCount,

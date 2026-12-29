@@ -14,9 +14,14 @@ export interface UserProfile {
   atmosphere_url?: string;
   total_titles: number;
   completed: number;
+  watching?: number;
+  on_hold?: number;
+  dropped?: number;
   avg_score: number;
+  total_episodes?: number;
+  days_watched?: number;
   top_genres: { name: string; count: number }[];
-  completed_shows: any[];
+  completed_shows: { anime_id: number; title: string; image_url?: string; score: number }[];
 }
 
 /**

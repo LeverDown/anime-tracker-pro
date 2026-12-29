@@ -91,7 +91,9 @@ function StatusDropdown({ value, onChange }: StatusDropdownProps): JSX.Element {
  */
 export default function AnimeDetailPage(): JSX.Element {
   const params = useParams();
-  const id = params?.id;
+  const rawParamId = Array.isArray(params?.id) ? params.id[0] : params?.id;
+  const parsedId = rawParamId ? Number(String(rawParamId).replace(/^(anilist_|mal_)/, '')) : NaN;
+  const numericId = Number.isFinite(parsedId) && parsedId > 0 ? parsedId : 0;
   const auth = useContext(AuthContext);
   const user = auth?.user;
 
@@ -101,10 +103,10 @@ export default function AnimeDetailPage(): JSX.Element {
     setMounted(true);
   }, []);
 
-  const { data: animeData, isPending, isError } = useAnimeDetails(Number(id));
+  const { data: animeData, isPending, isError } = useAnimeDetails(numericId);
   const anime = animeData?.data as Anime | null;
 
-  const { data: smartRelationsData } = useSmartRelations(Number(id));
+  const { data: smartRelationsData } = useSmartRelations(anime?.mal_id || numericId);
   
   // Combine internal relations and smart relations
   const smartRelations = useMemo(() => {

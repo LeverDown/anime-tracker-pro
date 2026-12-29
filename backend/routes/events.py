@@ -16,9 +16,6 @@ async def event_generator(user_id: str, request: Request):
     channel = f"sse:alerts:{user_id}"
     await pubsub.subscribe(channel)
     
-    # Subscribe to global seasonal channels
-    await pubsub.psubscribe("sse:seasonal:*")
-    
     keepalive_interval = int(os.getenv("SSE_KEEPALIVE_INTERVAL_SECONDS", 30))
     
     try:
@@ -43,7 +40,6 @@ async def event_generator(user_id: str, request: Request):
                     
     finally:
         await pubsub.unsubscribe()
-        await pubsub.punsubscribe()
         await pubsub.close()
         await redis_client.aclose()
 

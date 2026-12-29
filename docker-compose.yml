@@ -68,6 +68,8 @@ services:
       - NEXT_PUBLIC_API_URL=http://localhost:8000/api
       - WATCHPACK_POLLING=true
       - NODE_ENV=development
+      - NODE_OPTIONS=--max-old-space-size=4096
+      - JWT_SECRET=${JWT_SECRET}
     volumes:
       - ./frontend:/app
       - /app/node_modules

@@ -3,12 +3,12 @@ import json
 import uuid
 import sentry_sdk
 from datetime import datetime
-from sqlalchemy import create_engine, Column, Integer, String, Float, Text, DateTime, ForeignKey, Boolean, func, text
+from sqlalchemy import create_engine, Column, Integer, String, Float, Text, DateTime, ForeignKey, Boolean, func, text, UniqueConstraint
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy import JSON
-from typing import Any, Optional
+from typing import Any, Optional, NamedTuple
 from contextlib import contextmanager
 
 # DEPRECATED [Phase 1]: SHA-256 auth removed. See backend/core/security.py.
@@ -23,6 +23,36 @@ if not DATABASE_URL:
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
+
+# --- Domain Types ---
+class AnimeListEntry(NamedTuple):
+    """Typed return value for get_user_anime().
+
+    Field order is locked — main.py consumers still use positional access
+    (item[N]) during the phased migration to named access. Do NOT reorder
+    fields until every item[N] call site in main.py has been updated.
+    """
+    username: str
+    anime_id: Optional[int]
+    title: str
+    image_url: Optional[str]
+    status: str
+    score: Optional[float]
+    episodes: Optional[int]
+    genres: str
+    review: Optional[str]
+    progress: Optional[int]
+    seasons_json: Optional[str]
+    coop_friend_username: Optional[str]
+    drop_reason: Optional[str]
+    idMal: Optional[int]
+    custom_tags: Optional[str]
+    private_notes: Optional[str]
+    score_story: Optional[float]
+    score_art: Optional[float]
+    score_sound: Optional[float]
+    series_name: Optional[str]
+    season_year: Optional[int]
 
 # Canonical Models
 class User(Base):
@@ -40,6 +70,9 @@ class User(Base):
     watch_rate_per_day = Column(Integer, default=3)
     # Phase 6: User display title preference ('english' | 'romaji' | 'native')
     title_preference = Column(String(16), default='english', nullable=True)
+    # S-1 Fix: Pre-computed genre weight vector for recommendation engine
+    # Updated by ARQ worker on every collection mutation. Null = new user (cold start).
+    genre_weights = Column(JSON, nullable=True)
 
 # --- CANONICAL SCHEMA MODELS ---
 class Anime(Base):
@@ -62,12 +95,18 @@ class Anime(Base):
     episodes = Column(Integer)
     genres = Column(JSON)
     trailer_url = Column(String)
+    last_sync_attempt = Column(DateTime, nullable=True)
+    season_year = Column(Integer, nullable=True)   # AniList seasonYear — used for stack ordering
+    series_name = Column(Text, nullable=True)       # Canonical franchise group key (graph-derived)
 
 class UserAnimeList(Base):
     __tablename__ = "user_anime_list"
+    __table_args__ = (
+        UniqueConstraint('user_id', 'anime_id', name='uq_user_anime_list_user_id_anime_id'),
+    )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(String, ForeignKey("users.username"))
-    anime_id = Column(UUID(as_uuid=True), ForeignKey("anime.id"))
+    anime_id = Column(UUID(as_uuid=True), ForeignKey("anime.id"), index=True)
     status = Column(String)
     score = Column(Float)
     episodes_watched = Column(Integer, default=0)
@@ -128,9 +167,28 @@ def init_db():
     Base.metadata.create_all(bind=engine)
 
 def resolve_anime_uuid(session: Session, external_id: Any) -> Optional[uuid.UUID]:
-    """Resolves an AniList or MAL ID to a canonical Anime UUID."""
-    anime = session.query(Anime).filter((Anime.anilist_id == external_id) | (Anime.mal_id == external_id)).first()
-    return anime.id if anime else None
+    """Resolves an AniList or MAL ID (int or namespaced string) to a canonical Anime UUID."""
+    if isinstance(external_id, str):
+        if external_id.startswith("anilist_"):
+            raw = external_id.split("_", 1)[1]
+            if raw.isdigit():
+                anime = session.query(Anime).filter(Anime.anilist_id == int(raw)).first()
+                if anime:
+                    return anime.id
+        elif external_id.startswith("mal_"):
+            raw = external_id.split("_", 1)[1]
+            if raw.isdigit():
+                anime = session.query(Anime).filter(Anime.mal_id == int(raw)).first()
+                if anime:
+                    return anime.id
+        elif external_id.isdigit():
+            external_id = int(external_id)
+        else:
+            return None
+    if isinstance(external_id, int):
+        anime = session.query(Anime).filter((Anime.anilist_id == external_id) | (Anime.mal_id == external_id)).first()
+        return anime.id if anime else None
+    return None
 
 def add_user(username, password, email):
     with get_db() as session:
@@ -259,7 +317,32 @@ def save_anime_to_db(username, anime_id, title, image_url, status, score, episod
 
 def get_user_anime(username, status_filter):
     with get_db() as session:
-        query = session.query(UserAnimeList, Anime).join(Anime, UserAnimeList.anime_id == Anime.id).filter(func.lower(UserAnimeList.user_id) == func.lower(username))
+        query = session.query(
+            UserAnimeList.user_id,
+            UserAnimeList.status,
+            UserAnimeList.score,
+            UserAnimeList.episodes_watched,
+            UserAnimeList.seasons_json,
+            UserAnimeList.coop_friend_username,
+            UserAnimeList.drop_reason,
+            UserAnimeList.review,
+            UserAnimeList.custom_tags,
+            UserAnimeList.private_notes,
+            UserAnimeList.score_story,
+            UserAnimeList.score_art,
+            UserAnimeList.score_sound,
+            Anime.series_name,
+            Anime.anilist_id,
+            Anime.mal_id,
+            Anime.genres,
+            Anime.title_english,
+            Anime.title_romaji,
+            Anime.title_native,
+            Anime.image_url,
+            Anime.episodes,
+            Anime.season_year
+        ).join(Anime, UserAnimeList.anime_id == Anime.id).filter(func.lower(UserAnimeList.user_id) == func.lower(username))
+        
         if status_filter != "All":
             query = query.filter(UserAnimeList.status == status_filter)
         results = query.all()
@@ -270,50 +353,52 @@ def get_user_anime(username, status_filter):
         
         from utils.title_utils import get_display_title
         
-        # Mapping back to the legacy tuple format for main.py compatibility
-        # (r.username, r.anime_id, r.title, r.image_url, r.status, r.score, r.episodes, r.genres, r.review, r.progress, r.seasons_json, r.coop_friend_username, r.drop_reason, r.idMal, r.custom_tags, r.private_notes, r.score_story, r.score_art, r.score_sound, r.series_name)
+        # Returns AnimeListEntry NamedTuple — field order is locked during phased migration.
+        # main.py consumers may still use item[N] index access (backward compatible).
+        # Remove len(item) > N guards in main.py once all call sites use named access.
         
         output = []
-        for ul, a in results:
+        for row in results:
             # We use anilist_id or mal_id as the "anime_id" index [1] for the frontend
-            aid = a.anilist_id or a.mal_id
+            aid = row.anilist_id or row.mal_id
             
             # genres is a JSON list in DB, legacy expected comma-separated string
             genres_str = ""
-            if a.genres and isinstance(a.genres, list):
-                genres_str = ", ".join([g.get('name', '') for g in a.genres])
-            elif isinstance(a.genres, str):
-                genres_str = a.genres
+            if row.genres and isinstance(row.genres, list):
+                genres_str = ", ".join([g.get('name', '') for g in row.genres])
+            elif isinstance(row.genres, str):
+                genres_str = row.genres
 
             # Phase 6: computed display title honouring user preference
             display_title = get_display_title(
-                getattr(a, 'title_english', None),
-                getattr(a, 'title_romaji', None),
-                getattr(a, 'title_native', None),
+                row.title_english,
+                row.title_romaji,
+                row.title_native,
                 pref
-            ) or a.title_romaji or ""
+            ) or row.title_romaji or ""
 
-            output.append((
-                ul.user_id,             # 0: username
-                aid,                    # 1: anime_id
-                display_title,          # 2: title (dynamically resolved)
-                a.image_url,            # 3: image_url
-                ul.status,              # 4: status
-                ul.score,               # 5: score
-                a.episodes,             # 6: episodes
-                genres_str,             # 7: genres
-                ul.review,              # 8: review
-                ul.episodes_watched,    # 9: progress
-                ul.seasons_json,        # 10: seasons_json
-                ul.coop_friend_username, # 11: coop_friend_username
-                ul.drop_reason,         # 12: drop_reason
-                a.mal_id,               # 13: idMal
-                ul.custom_tags,         # 14: custom_tags
-                ul.private_notes,       # 15: private_notes
-                ul.score_story,         # 16: score_story
-                ul.score_art,           # 17: score_art
-                ul.score_sound,         # 18: score_sound
-                ul.series_name          # 19: series_name
+            output.append(AnimeListEntry(
+                username=row.user_id,
+                anime_id=aid,
+                title=display_title,
+                image_url=row.image_url,
+                status=row.status,
+                score=row.score,
+                episodes=row.episodes,
+                genres=genres_str,
+                review=row.review,
+                progress=row.episodes_watched,
+                seasons_json=row.seasons_json,
+                coop_friend_username=row.coop_friend_username,
+                drop_reason=row.drop_reason,
+                idMal=row.mal_id,
+                custom_tags=row.custom_tags,
+                private_notes=row.private_notes,
+                score_story=row.score_story,
+                score_art=row.score_art,
+                score_sound=row.score_sound,
+                series_name=row.series_name,
+                season_year=row.season_year
             ))
         return output
 
@@ -394,7 +479,10 @@ def get_public_profile(username):
         
         items = session.query(UserAnimeList, Anime).join(Anime, UserAnimeList.anime_id == Anime.id).filter(func.lower(UserAnimeList.user_id) == func.lower(username)).all()
         total = len(items)
-        completed = sum(1 for ul, a in items if ul.status == 'Completed')
+        completed  = sum(1 for ul, a in items if ul.status == 'Completed')
+        watching   = sum(1 for ul, a in items if ul.status == 'Watching')
+        on_hold    = sum(1 for ul, a in items if ul.status == 'On Hold')
+        dropped    = sum(1 for ul, a in items if ul.status == 'Dropped')
         scored = [ul.score for ul, a in items if ul.score and ul.score > 0]
         avg_score = round(sum(scored) / len(scored), 1) if scored else 0
         
@@ -418,7 +506,10 @@ def get_public_profile(username):
             'theme_color': user.theme_color or '#ff0055',
             'atmosphere_url': user.atmosphere_url,
             'total_titles': total,
-            'completed': completed,
+            'completed':    completed,
+            'watching':     watching,
+            'on_hold':      on_hold,
+            'dropped':      dropped,
             'total_episodes': total_episodes,
             'days_watched': days_watched,
             'avg_score': avg_score,
@@ -426,8 +517,13 @@ def get_public_profile(username):
             'completed_shows': completed_shows,
         }
 
+
 def update_user_profile(username, banner_url=None, pfp_url=None, theme_color=None, atmosphere_url=None):
     with get_db() as session:
+        user = session.query(User).filter(User.username == username).first()
+        old_banner = user.banner_url if user else None
+        old_pfp = user.pfp_url if user else None
+
         update_data = {}
         if banner_url is not None: update_data["banner_url"] = banner_url if banner_url else None
         if pfp_url is not None: update_data["pfp_url"] = pfp_url if pfp_url else None
@@ -437,6 +533,26 @@ def update_user_profile(username, banner_url=None, pfp_url=None, theme_color=Non
         if update_data:
             session.query(User).filter(User.username == username).update(update_data)
             session.commit()
+
+            # Clean up replaced/removed local uploaded files
+            import urllib.parse
+            def clean_old_file(old_url, is_updated, new_url_val):
+                if is_updated and old_url:
+                    if not new_url_val or old_url != new_url_val:
+                        if "/uploads/" in old_url:
+                            try:
+                                parsed = urllib.parse.urlparse(old_url)
+                                filename = os.path.basename(parsed.path)
+                                if filename:
+                                    backend_dir = os.path.dirname(os.path.abspath(__file__))
+                                    file_path = os.path.join(backend_dir, "uploads", filename)
+                                    if os.path.exists(file_path):
+                                        os.remove(file_path)
+                            except Exception as e:
+                                sentry_sdk.capture_exception(e)
+
+            clean_old_file(old_banner, banner_url is not None, banner_url)
+            clean_old_file(old_pfp, pfp_url is not None, pfp_url)
 
 def batch_import_anime(username, data_list):
     stats = {"inserted": 0, "updated": 0}
@@ -566,6 +682,11 @@ def batch_import_anime(username, data_list):
 def delete_user_account(username):
     """Total deletion of user identity and all associated data."""
     with get_db() as session:
+        user = session.query(User).filter(func.lower(User.username) == func.lower(username)).first()
+        old_banner = user.banner_url if user else None
+        old_pfp = user.pfp_url if user else None
+        old_atmosphere = user.atmosphere_url if user else None
+
         # 1. Wipe Collection & History (reuse purge logic)
         purge_user_data(username)
         
@@ -573,3 +694,22 @@ def delete_user_account(username):
         session.query(User).filter(func.lower(User.username) == func.lower(username)).delete(synchronize_session=False)
         
         session.commit()
+
+        # Clean up all uploaded media files on disk for the deleted user
+        import urllib.parse
+        def clean_old_file(old_url):
+            if old_url and "/uploads/" in old_url:
+                try:
+                    parsed = urllib.parse.urlparse(old_url)
+                    filename = os.path.basename(parsed.path)
+                    if filename:
+                        backend_dir = os.path.dirname(os.path.abspath(__file__))
+                        file_path = os.path.join(backend_dir, "uploads", filename)
+                        if os.path.exists(file_path):
+                            os.remove(file_path)
+                except Exception as e:
+                    sentry_sdk.capture_exception(e)
+
+        clean_old_file(old_banner)
+        clean_old_file(old_pfp)
+        clean_old_file(old_atmosphere)

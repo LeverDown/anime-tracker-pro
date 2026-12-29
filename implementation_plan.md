@@ -571,7 +571,7 @@ export interface UserSummary {
 
 ### 6.2 Component Breakdown
 
-All components must comply with the **RoninHub RDS** style guide (scanlines, HUD borders). Each component is independently lazy-loaded.
+All components must comply with the **AniHub RDS** style guide (scanlines, HUD borders). Each component is independently lazy-loaded.
 
 #### `ActivityFeed`
 - Renders paginated `ActivityCard` components.
@@ -716,7 +716,7 @@ The following models use `deleted_at` (soft delete) rather than hard deletes: `c
 - [ ] Banning a user invalidates their active JWT sessions.
 
 **UI / UX**
-- [ ] All new components pass RoninHub RDS review (scanlines, HUD borders, colour tokens).
+- [ ] All new components pass AniHub RDS review (scanlines, HUD borders, colour tokens).
 - [ ] All interactive states covered: loading, empty, error.
 - [ ] Mobile responsive: all components functional at 375px viewport width.
 

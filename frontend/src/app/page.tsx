@@ -1,11 +1,12 @@
 "use client";
 import React, { useState, useContext, useEffect, JSX } from 'react';
-/* eslint-disable react-hooks/set-state-in-effect */
+import axios from 'axios';
 import { useRouter } from 'next/navigation';
 import { AuthContext } from './AuthContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Activity, Shield, ChevronRight, Sparkles, Mail, Lock } from 'lucide-react';
 import { useLogin, useRegister } from '@/hooks/queries/useUser';
+import { useMounted } from '@/hooks/useIsomorphicLayoutEffect';
 import { Button, Card, Input, Particles } from '../components/UI';
 import styles from './login.module.css';
 
@@ -20,13 +21,9 @@ export default function LoginPage(): JSX.Element {
   const [email, setEmail] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   
-  const [mounted, setMounted] = useState<boolean>(false);
+  const mounted = useMounted();
   const auth = useContext(AuthContext);
   const router = useRouter();
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const user = auth?.user;
 
@@ -55,8 +52,12 @@ export default function LoginPage(): JSX.Element {
           setIsRegister(false);
           setError("REGISTRATION_SUCCESS_PLEASE_LOGIN");
         },
-        onError: (err: any) => {
-          setError(err.response?.data?.detail || "REGISTRATION_REFUSED_BY_CENTRAL_CORE");
+        onError: (err) => {
+          if (axios.isAxiosError<{ detail?: string }>(err)) {
+            setError(err.response?.data?.detail || "REGISTRATION_REFUSED_BY_CENTRAL_CORE");
+          } else {
+            setError("REGISTRATION_REFUSED_BY_CENTRAL_CORE");
+          }
         }
       });
     } else {
@@ -67,8 +68,12 @@ export default function LoginPage(): JSX.Element {
             router.push('/discover');
           }
         },
-        onError: (err: any) => {
-          setError(err.response?.data?.detail || "AUTHORIZATION_REFUSED_BY_CENTRAL_CORE");
+        onError: (err) => {
+          if (axios.isAxiosError<{ detail?: string }>(err)) {
+            setError(err.response?.data?.detail || "AUTHORIZATION_REFUSED_BY_CENTRAL_CORE");
+          } else {
+            setError("AUTHORIZATION_REFUSED_BY_CENTRAL_CORE");
+          }
         }
       });
     }
@@ -102,7 +107,7 @@ export default function LoginPage(): JSX.Element {
               <Activity size={48} color="white" fill="white" />
             </motion.div>
             <h1 className={styles.title}>
-              RONIN<span style={{ color: 'var(--primary-color)' }}>HUB</span>
+              ANI<span style={{ color: 'var(--primary-color)' }}>HUB</span>
             </h1>
             <p className={styles.subtitle}>
               NEURAL_IDENTITY_INTERFACE_V3.0
@@ -193,7 +198,7 @@ export default function LoginPage(): JSX.Element {
           </Card>
 
           <p className={styles.copyright}>
-            © 2026 DEEPMIND_SYSTEMS_INTL. ALL_RIGHTS_RESERVED.
+            © 2026 ANIHUB. ALL RIGHTS RESERVED.
           </p>
         </motion.div>
       </div>

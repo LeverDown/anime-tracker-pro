@@ -9,12 +9,13 @@ import {
   Users, BarChart3, Settings as SettingsIcon, Dices, ChevronDown, User
 } from 'lucide-react';
 import { AuthContext } from '../../app/AuthContext';
-import api from '../../api/client';
-import { Button, Card } from '../UI';
-import { Notification } from '../../types/anime';
+import { Button } from '../UI';
 import styles from './navbar.module.css';
 import { getUserProfile } from '@/api/user';
 import { BACKEND_URL } from '@/api/client';
+import { IntelContext } from '@/context/IntelContext';
+import { AiringBellPanel } from './AiringBellPanel';
+import { useMounted } from '@/hooks/useIsomorphicLayoutEffect';
 
 interface NavbarProps {
   user?: string;
@@ -22,23 +23,22 @@ interface NavbarProps {
 }
 
 /**
- * RONINHUB Navbar Protocol
+ * ANIHUB Navbar Protocol
  * Implements Top-Level Navigation with Tactical HUD aesthetics.
  */
 export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): JSX.Element {
-  const auth = useContext(AuthContext);
+  const auth        = useContext(AuthContext);
+  const intel       = useContext(IntelContext);
   const contextUser = auth?.user;
-  const user = propUser || contextUser;
-  const pathname = usePathname();
+  const user        = propUser || contextUser;
+  const pathname    = usePathname();
   
-  const [mounted, setMounted] = useState<boolean>(false);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [showNotifs, setShowNotifs] = useState<boolean>(false);
+  const mounted = useMounted();
+  const [showBellPanel,       setShowBellPanel]       = useState<boolean>(false);
   const [showProfileDropdown, setShowProfileDropdown] = useState<boolean>(false);
-  const [unreadCount, setUnreadCount] = useState<number>(0);
 
   const profileRef = useRef<HTMLDivElement>(null);
-  const notifRef = useRef<HTMLDivElement>(null);
+  const bellRef    = useRef<HTMLDivElement>(null);
 
   const [profilePfp, setProfilePfp] = useState<string | undefined>(undefined);
 
@@ -50,47 +50,65 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
     }
   }, [user, pfp_url]);
 
-  const activePfp = pfp_url || profilePfp;
+  const activePfp  = pfp_url || profilePfp;
   const resolvedPfp = activePfp 
     ? (activePfp.startsWith('/') ? `${BACKEND_URL}${activePfp}` : activePfp) 
     : undefined;
 
+  const [now] = useState<number>(() => Math.floor(Date.now() / 1000));
+
   useEffect(() => {
-    /* eslint-disable-next-line react-hooks/set-state-in-effect */
-    setMounted(true);
-    
-    // Handle clicks outside to close dropdowns
     const handleClickOutside = (event: MouseEvent) => {
       if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
         setShowProfileDropdown(false);
       }
-      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
-        setShowNotifs(false);
+      if (bellRef.current && !bellRef.current.contains(event.target as Node)) {
+        setShowBellPanel(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowBellPanel(false);
+        setShowProfileDropdown(false);
+      }
+    };
+    document.addEventListener('keydown', handleEsc);
+
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
   }, []);
-
-
-
-  const markRead = async (): Promise<void> => {
-    // Logic deactivated
-  };
 
   const logout = (): void => {
     auth?.logout?.();
     setShowProfileDropdown(false);
   };
 
+  const handleBellClick = () => {
+    const opening = !showBellPanel;
+    setShowBellPanel(opening);
+    if (opening) {
+      // Clear unread badge when panel is opened
+      intel?.clearUnread();
+    }
+  };
+
   if (!mounted) return <div className={styles.navbar} style={{ opacity: 0 }} />;
 
+  const unreadCount = intel?.unreadCount ?? 0;
+
+  // Determine if any episode is airing imminently (within 15 min) for bell glow
+  const hasImminent = (intel?.upcomingEpisodes ?? []).some(ep => ep.airingAt - now <= 900 && ep.airingAt - now > -3600);
+
   const sensors = [
-    { name: 'Discover', icon: <Compass size={16} />, path: '/discover' },
-    { name: 'Elite 100', icon: <Trophy size={16} />, path: '/top' },
-    { name: 'Seasonal', icon: <Sparkles size={16} />, path: '/seasonal' },
-    { name: 'Schedule', icon: <Calendar size={16} />, path: '/schedule' },
-    { name: 'Community', icon: <Users size={16} />, path: '/community' },
+    { name: 'Discover',  icon: <Compass size={16} />,  path: '/discover'  },
+    { name: 'Elite 100', icon: <Trophy size={16} />,   path: '/top'       },
+    { name: 'Seasonal',  icon: <Sparkles size={16} />, path: '/seasonal'  },
+    { name: 'Schedule',  icon: <Calendar size={16} />, path: '/schedule'  },
+    { name: 'Community', icon: <Users size={16} />,    path: '/community' },
   ];
 
   return (
@@ -105,7 +123,7 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
           <Activity size={14} color="white" fill="white" />
         </div>
         <h1 className={styles.brandTitle}>
-          RONIN<span style={{ color: 'var(--primary-color)' }}>HUB</span>
+          ANI<span style={{ color: 'var(--primary-color)' }}>HUB</span>
         </h1>
       </Link>
 
@@ -126,66 +144,53 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
       <div className={styles.userActions}>
         {user ? (
           <>
-            <div className={styles.notifWrapper} ref={notifRef}>
+            {/* ── Airing Bell ──────────────────────────────────────── */}
+            <div className={styles.notifWrapper} ref={bellRef}>
               <Button
                 variant="ghost"
-                onClick={() => { setShowNotifs(v => !v); if (!showNotifs) markRead(); }}
+                onClick={handleBellClick}
                 icon={
                   <div style={{ position: 'relative', display: 'flex' }}>
-                    <Bell size={20} color={unreadCount > 0 ? 'var(--primary-color)' : 'var(--text-dim)'} />
-                    {unreadCount > 0 && (
-                      <motion.span
-                        className={styles.badge}
-                        initial={{ scale: 0 }}
-                        animate={{ scale: 1 }}
-                        transition={{ type: 'spring', damping: 10, stiffness: 300 }}
-                      >
-                        {unreadCount}
-                      </motion.span>
-                    )}
+                    {/* Bell icon — glows when imminent airing */}
+                    <motion.div
+                      animate={hasImminent ? {
+                        filter: ['drop-shadow(0 0 4px var(--primary-color))', 'drop-shadow(0 0 10px var(--primary-color))', 'drop-shadow(0 0 4px var(--primary-color))'],
+                      } : { filter: 'none' }}
+                      transition={{ duration: 1.5, repeat: Infinity }}
+                    >
+                      <Bell
+                        size={18}
+                        color={hasImminent ? 'var(--primary-color)' : unreadCount > 0 ? 'var(--primary-color)' : 'var(--text-dim)'}
+                        style={{ transition: 'color 0.3s' }}
+                      />
+                    </motion.div>
+
+                    {/* Unread badge */}
+                    <AnimatePresence>
+                      {unreadCount > 0 && (
+                        <motion.span
+                          className={styles.badge}
+                          initial={{ scale: 0 }}
+                          animate={{ scale: 1 }}
+                          exit={{ scale: 0 }}
+                          transition={{ type: 'spring', damping: 10, stiffness: 300 }}
+                        >
+                          {unreadCount > 9 ? '9+' : unreadCount}
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
                   </div>
                 }
               />
-              
+
               <AnimatePresence>
-                {showNotifs && (
-                  <motion.div 
-                    initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95, y: 10 }}
-                    className={`glass-panel ${styles.notifPanel}`}
-                  >
-                    <div className={styles.notifHeader}>
-                      <span className={styles.dropdownLabel}>INTEL_STREAM</span>
-                      <Sparkles size={14} color="var(--primary-color)" />
-                    </div>
-                    <div className={styles.notifList}>
-                      {notifications.length === 0 ? (
-                        <div style={{ padding: 'var(--space-8)', textAlign: 'center', color: 'var(--text-dark)', fontSize: '10px' }}>
-                          NO NEW INTEL.
-                        </div>
-                      ) : (
-                        notifications.map((n, i) => (
-                          <Card 
-                            key={`notif-${i}`} 
-                            hover={true} 
-                            className={`${styles.notifCard} ${!n.is_read ? 'rds-glow-active' : ''}`}
-                          >
-                            <p style={{ fontSize: 'var(--font-size-xs)', color: 'var(--text-main)', lineHeight: 1.4 }}>{n.message}</p>
-                            <span style={{ fontSize: '10px', color: 'var(--text-dark)', marginTop: '4px', display: 'block' }}>
-                              {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                          </Card>
-                        ))
-                      )}
-                    </div>
-                    {/* Tactical Scanline */}
-                    <div className={styles.scanline} />
-                  </motion.div>
+                {showBellPanel && (
+                  <AiringBellPanel onClose={() => setShowBellPanel(false)} />
                 )}
               </AnimatePresence>
             </div>
 
+            {/* ── Profile Dropdown ─────────────────────────────────── */}
             <div style={{ position: 'relative' }} ref={profileRef}>
               <div 
                 className={styles.profileButton}

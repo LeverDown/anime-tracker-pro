@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import type { BacklogEntry } from '@/types/backlog';
 
 const DICE_FACES = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'] as const;
@@ -10,10 +10,34 @@ export function useRoulette(pool: BacklogEntry[]) {
   const [result,      setResult]      = useState<BacklogEntry | null>(null);
   const [diceFace,    setDiceFace]    = useState<string>('⚄');
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timeoutRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const poolRef     = useRef<BacklogEntry[]>(pool);
+
+  useEffect(() => {
+    poolRef.current = pool;
+  }, [pool]);
+
+  const clearTimers = useCallback(() => {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearTimers();
+    };
+  }, [clearTimers]);
 
   const spin = useCallback(() => {
     if (isSpinning || pool.length === 0) return;
 
+    clearTimers();
     setIsSpinning(true);
     setResult(null);
 
@@ -23,21 +47,26 @@ export function useRoulette(pool: BacklogEntry[]) {
       i++;
     }, DICE_INTERVAL_MS);
 
-    setTimeout(() => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
+    timeoutRef.current = setTimeout(() => {
+      clearTimers();
 
-      // Pick a random entry from the current filtered pool
-      const chosen = pool[Math.floor(Math.random() * pool.length)];
+      // Pick a random entry from the latest pool, guarding against empty/stale pools
+      const activePool = poolRef.current;
+      const chosen = activePool.length > 0
+        ? (activePool[Math.floor(Math.random() * activePool.length)] ?? null)
+        : null;
       setResult(chosen);
-      setDiceFace('⚅');
+      setDiceFace(chosen ? '⚅' : '⚄');
       setIsSpinning(false);
     }, SPIN_DURATION_MS);
-  }, [isSpinning, pool]);
+  }, [isSpinning, pool.length, clearTimers]);
 
   const reset = useCallback(() => {
+    clearTimers();
+    setIsSpinning(false);
     setResult(null);
     setDiceFace('⚄');
-  }, []);
+  }, [clearTimers]);
 
   return { isSpinning, result, diceFace, spin, reset };
 }

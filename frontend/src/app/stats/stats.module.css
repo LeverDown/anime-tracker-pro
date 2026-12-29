@@ -1,23 +1,32 @@
+/* ── Container ──────────────────────────────────────────────────────── */
 .container {
   position: relative;
 }
 
+/* ── Header ─────────────────────────────────────────────────────────── */
 .header {
-  margin-bottom: var(--space-8);
+  margin-bottom: var(--space-4);
   border-bottom: 1px solid var(--hud-footer-border);
   background: var(--hud-topbar-bg);
-  padding: 12px 18px;
+  padding: 12px 20px;
+}
+
+.headerTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
 }
 
 .title {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 950;
   letter-spacing: -0.02em;
   color: var(--text-main);
   font-family: var(--font-mono);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   text-transform: uppercase;
 }
 
@@ -25,133 +34,346 @@
   color: var(--primary-color);
 }
 
-.reportCard {
-  margin-top: 12px;
-  padding: 0;
+.headerMeta {
   display: flex;
-  gap: var(--space-6);
   align-items: center;
-  background: transparent;
-  border: none !important;
-  box-shadow: none !important;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 0.1em;
+}
+
+.headerMeta span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.headerSep {
+  width: 1px;
+  height: 12px;
+  background: var(--hud-footer-border);
+}
+
+.reportBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
 }
 
 .reportLabel {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-dim);
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 900;
-  font-family: var(--font-mono);
+  color: var(--text-dim);
   letter-spacing: 0.2em;
 }
 
+/* ── Metrics grid ────────────────────────────────────────────────────── */
 .metricsGrid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 1px;
   background: var(--hud-footer-border);
-  margin-bottom: var(--space-1);
-  border: 1px solid var(--hud-footer-border);
+  margin-bottom: 1px;
 }
 
 .metricCard {
-  text-align: left;
-  padding: var(--space-8);
+  padding: 20px 24px;
   background: var(--hud-topbar-bg);
-  border: none !important;
-  border-radius: 0 !important;
+  border-left: 3px solid transparent;
+  transition: background 0.15s;
+  position: relative;
+  overflow: hidden;
 }
 
-.metricIcon {
-  margin-bottom: var(--space-6);
-  opacity: 0.8;
+.metricCard::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,0.01) 0%, transparent 60%);
+  pointer-events: none;
 }
 
-.metricValue {
-  font-size: 32px;
-  font-weight: 900;
-  color: var(--text-main);
-  font-family: var(--font-mono);
-  margin-bottom: 4px;
+.metricCard:hover {
+  background: var(--glow-active-bg);
+}
+
+.metricHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
 }
 
 .metricLabel {
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 9px;
+  font-weight: 900;
   color: var(--text-dark);
   letter-spacing: 0.15em;
   text-transform: uppercase;
   font-family: var(--font-mono);
 }
 
-.genreCard {
-  padding: var(--space-10);
-  background: var(--hud-topbar-bg);
-  border: 1px solid var(--hud-footer-border);
-  border-radius: 0 !important;
+.metricValue {
+  font-size: 40px;
+  font-weight: 950;
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  letter-spacing: -0.02em;
+  line-height: 1;
+  margin-bottom: 16px;
 }
 
-.genreTitle {
-  font-size: 11px;
+.metricSub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.metricSubBar {
+  flex: 1;
+  height: 2px;
+  background: var(--hud-footer-border);
+  overflow: hidden;
+}
+
+.metricSubBarFill {
+  height: 100%;
+}
+
+.metricSubText {
+  font-family: var(--font-mono);
+  font-size: 9px;
   font-weight: 900;
-  margin-bottom: var(--space-10);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+/* Score pip mini indicator */
+.scorePips {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  margin-right: 6px;
+}
+
+.scorePip {
+  width: 20px;
+  height: 3px;
+  transition: background 0.3s;
+}
+
+/* ── Body grid: 60/40 split ──────────────────────────────────────────── */
+.bodyGrid {
+  display: grid;
+  grid-template-columns: 1fr 420px;
+  gap: 1px;
+  background: var(--hud-footer-border);
+}
+
+/* ── Shared panel ────────────────────────────────────────────────────── */
+.panel {
+  padding: 20px 24px;
+  background: var(--hud-topbar-bg);
+  height: 100%;
+}
+
+.panelTitle {
+  font-size: 10px;
+  font-weight: 900;
+  margin-bottom: 20px;
   color: var(--primary-color);
   font-family: var(--font-mono);
   letter-spacing: 0.2em;
   display: flex;
   align-items: center;
+  gap: 10px;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--hud-footer-border);
+  padding-bottom: 10px;
+}
+
+/* ── Genre bars ──────────────────────────────────────────────────────── */
+.genreList {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
 }
 
-.genreList {
+.genreRow {
+  display: grid;
+  grid-template-columns: 140px 1fr auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.genreName {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--text-main);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.barTrack {
+  height: 8px;
+  background: var(--hud-footer-border);
+  overflow: hidden;
+  position: relative;
+}
+
+.barFill {
+  height: 100%;
+  background: var(--primary-color);
+  box-shadow: 0 0 12px var(--primary-glow);
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.genreCount {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--primary-color);
+  white-space: nowrap;
+  min-width: 70px;
+  text-align: right;
+}
+
+/* ── Right column ────────────────────────────────────────────────────── */
+.rightCol {
   display: flex;
   flex-direction: column;
   gap: 1px;
   background: var(--hud-footer-border);
 }
 
-.genreItem {
-  width: 100%;
-  padding: 16px;
-  background: var(--bg-deep);
-}
-
-.genreInfo {
+/* ── Status breakdown ────────────────────────────────────────────────── */
+.statusBar {
   display: flex;
-  justify-content: space-between;
-  margin-bottom: 12px;
-  font-size: 11px;
-  font-weight: 900;
-  font-family: var(--font-mono);
-}
-
-.genreName {
-  color: var(--text-main);
-  text-transform: uppercase;
-}
-
-.genreCount {
-  color: var(--primary-color);
-}
-
-.barTrack {
-  width: 100%;
-  height: 4px;
+  height: 10px;
+  overflow: hidden;
+  margin-bottom: 16px;
   background: var(--hud-footer-border);
 }
 
-.barFill {
+.statusBarSegment {
   height: 100%;
-  background: var(--primary-color);
-  box-shadow: 0 0 15px var(--primary-glow);
+  transition: width 0.8s;
 }
 
+.statusLegend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.statusLegendItem {
+  display: grid;
+  grid-template-columns: 8px 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.statusDot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+}
+
+.statusLegendLabel {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--text-dim);
+  letter-spacing: 0.08em;
+}
+
+.statusLegendCount {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 950;
+  text-align: right;
+}
+
+.statusLegendPct {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-dark);
+  min-width: 32px;
+  text-align: right;
+}
+
+/* ── Score histogram ─────────────────────────────────────────────────── */
+.histogram {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 100px;
+  padding-top: 16px;
+}
+
+.histogramCol {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+}
+
+.histogramCount {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  color: var(--text-dark);
+  height: 12px;
+  display: flex;
+  align-items: flex-end;
+}
+
+.histogramBarTrack {
+  flex: 1;
+  width: 100%;
+  background: var(--hud-footer-border);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.histogramBar {
+  width: 100%;
+  min-height: 0;
+  transition: height 0.8s;
+}
+
+.histogramLabel {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--text-dark);
+  letter-spacing: 0;
+}
+
+/* ── Empty / skeleton ────────────────────────────────────────────────── */
 .emptyState {
-  padding: 100px;
+  padding: 60px;
   text-align: center;
   border: 1px dashed var(--hud-footer-border);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
 }
 
 .emptyText {
@@ -166,13 +388,12 @@
   height: 160px;
   background: var(--hud-topbar-bg);
   opacity: 0.3;
-  border-radius: 0;
   animation: pulse 2s infinite;
   border: 1px solid var(--hud-footer-border);
 }
 
 @keyframes pulse {
-  0% { opacity: 0.2; }
-  50% { opacity: 0.4; }
+  0%   { opacity: 0.2; }
+  50%  { opacity: 0.4; }
   100% { opacity: 0.2; }
 }

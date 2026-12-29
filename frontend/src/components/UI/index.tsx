@@ -185,8 +185,7 @@ export const Input = ({ icon, className, style, ...props }: InputProps): JSX.Ele
 
 export * from './HUDToggle/HUDToggle';
 export * from './SpecRow/SpecRow';
-export { MediaCard } from './MediaCard';
-export * from './MediaCard/MediaCard.types';
+export * from './MediaCard';
 export * from './TemporalSector/ChronosSlider';
 export * from './TemporalSector/BroadcastSlider';
 export * from './DataPacket/DataPacket';

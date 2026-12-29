@@ -23,7 +23,7 @@ export const SpecRow: React.FC<SpecRowProps> = ({ label, value, children }) => {
         textTransform: 'uppercase',
         fontWeight: 600
       }}>
-        {label} //
+        {label} {'//'}
       </span>
       <div style={{
         fontSize: '12px',

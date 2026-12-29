@@ -98,15 +98,77 @@ export const SecurityProtocol: React.FC<{ username: string; onSync?: () => void;
     }
   };
 
-  const handleExport = () => {
-    const data = { site: 'RoninHub', timestamp: new Date().toISOString(), version: '2.4.1' };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'roninhub_archive.json';
-    a.click();
-    setStatus('SYSTEM // EXPORT_COMPLETE');
+  const handleExport = async (format: 'json' | 'csv' = 'json') => {
+    if (!username) return;
+    try {
+      setStatus('SYSTEM // EXPORT_IN_PROGRESS...');
+      const res = await api.get(`/collection/export?username=${encodeURIComponent(username)}`);
+      const data = res.data as Record<string, unknown>[];
+
+      let blob: Blob;
+      let filename: string;
+
+      if (format === 'csv') {
+        // Build CSV from the JSON array
+        if (!data || data.length === 0) {
+          setStatus('SYSTEM // EXPORT_EMPTY: NO_DATA');
+          alert('No data to export.');
+          return;
+        }
+        const headers = Object.keys(data[0]);
+        const csvRows = [
+          headers.join(','),
+          ...data.map(row =>
+            headers.map(h => {
+              const val = row[h];
+              const str = val === null || val === undefined ? '' : String(val);
+              // Escape fields that contain commas or quotes
+              return str.includes(',') || str.includes('"') || str.includes('\n')
+                ? `"${str.replace(/"/g, '""')}"`
+                : str;
+            }).join(',')
+          )
+        ];
+        blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        filename = `anihub_archive_${username}.csv`;
+      } else {
+        const payload = {
+          exported_by: username,
+          exported_at: new Date().toISOString(),
+          version: '2.4.1',
+          total: data.length,
+          collection: data,
+        };
+        blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        filename = `anihub_archive_${username}.json`;
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      setStatus(`SYSTEM // EXPORT_COMPLETE (${data.length} entries → ${format.toUpperCase()})`);
+    } catch (err) {
+      console.error('EXPORT_FAILED', err);
+      setStatus('SYSTEM // EXPORT_FAILURE');
+      alert('CRITICAL_ERROR: DATA_EXPORT_FAILED');
+    }
+  };
+
+  const handleExportPrompt = () => {
+    // Let user choose format via a simple confirm dialog
+    // true → CSV, false → JSON
+    const wantCsv = window.confirm(
+      'EXPORT_ARCHIVE FORMAT SELECTION\n\n' +
+      'Click OK for CSV (spreadsheet-compatible)\n' +
+      'Click Cancel for JSON (full fidelity, re-importable)'
+    );
+    handleExport(wantCsv ? 'csv' : 'json');
   };
 
   const handleSync = () => {
@@ -156,7 +218,7 @@ export const SecurityProtocol: React.FC<{ username: string; onSync?: () => void;
           accept=".json,.xml" 
           onChange={handleImport} 
         />
-        <ActionRow icon="⬇" label="EXPORT_ARCHIVE" desc="Download full data archive — JSON / CSV" onClick={handleExport} />
+        <ActionRow icon="⬇" label="EXPORT_ARCHIVE" desc="Download full data archive — JSON / CSV" onClick={handleExportPrompt} />
         <ActionRow icon="⊕" label="CHANGE_PASSWORD" desc="Rotate authentication credentials" onClick={() => setStatus('AUTH // PASSWORD_RECOVERY_PENDING')} />
         <ActionRow icon="◎" label="TWO_FACTOR_AUTH" desc="TOTP authenticator — currently disabled" badge="DISABLED" onClick={() => setStatus('AUTH // TOTP_SETUP_PROTOCOL_REQUIRED')} />
 

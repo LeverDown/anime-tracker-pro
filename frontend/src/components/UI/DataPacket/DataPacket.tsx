@@ -6,7 +6,16 @@ import styles from './DataPacket.module.css';
 import { SeasonalAnimeEntry } from '@/types/seasonal';
 import { dataGridVariants } from '@/animations/motions';
 
-interface DataPacketProps extends SeasonalAnimeEntry {
+export interface DataPacketProps extends Partial<Omit<SeasonalAnimeEntry, 'popularity'>> {
+  id?: number;
+  id_mal?: number;
+  title_romaji?: string;
+  title_english?: string;
+  cover_image?: string;
+  average_score?: number;
+  popularity?: number | null;
+  airing_at?: number;
+  episode?: number;
   index: number;
   horizontal?: boolean;
   onSelect?: (id: number) => void;
@@ -15,8 +24,7 @@ interface DataPacketProps extends SeasonalAnimeEntry {
   children?: React.ReactNode;
 }
 
-
-export const DataPacket: React.FC<any> = ({
+export const DataPacket: React.FC<DataPacketProps> = ({
   id,
   id_mal,
   title,
@@ -61,7 +69,7 @@ export const DataPacket: React.FC<any> = ({
   const displayCover = coverImage?.large || coverImage?.extraLarge || cover_image;
   const displayScore = averageScore ?? average_score;
 
-  const currentEp = (status === 'FINISHED' || status === 'FINISHED_AIRING')
+  const currentEp = (status === 'FINISHED' || (status as string) === 'FINISHED_AIRING')
     ? episodes
     : nextAiringEpisode
       ? nextAiringEpisode.episode - 1
@@ -73,7 +81,7 @@ export const DataPacket: React.FC<any> = ({
     <motion.div
       variants={dataGridVariants}
       className={`${styles.dataPacket} ${horizontal ? styles.horizontal : ''}`}
-      onClick={() => onSelect?.(id)}
+      onClick={() => id !== undefined && onSelect?.(id)}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       style={{
@@ -102,6 +110,8 @@ export const DataPacket: React.FC<any> = ({
           <img
             src={displayCover}
             alt={displayTitleRomaji}
+            loading="lazy"
+            decoding="async"
             onError={() => setHasError(true)}
             style={{
               width: '100%',

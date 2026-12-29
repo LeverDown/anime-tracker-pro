@@ -9,9 +9,9 @@ import {
   Users, BarChart3, Settings as SettingsIcon, Dices
 } from 'lucide-react';
 import { AuthContext } from '../../app/AuthContext';
-import api from '../../api/client';
 import { Button, Card } from '../UI';
 import { Notification } from '../../types/anime';
+import { useMounted } from '@/hooks/useIsomorphicLayoutEffect';
 import styles from './sidebar.module.css';
 
 /**
@@ -23,22 +23,10 @@ export default function Sidebar(): JSX.Element {
   const user = auth?.user;
   const pathname = usePathname();
   
-  const [mounted, setMounted] = useState<boolean>(false);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const mounted = useMounted();
+  const [notifications] = useState<Notification[]>([]);
   const [showNotifs, setShowNotifs] = useState<boolean>(false);
-  const [unreadCount, setUnreadCount] = useState<number>(0);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (!user) return;
-    // Notification polling deactivated during Community Purge
-    setNotifications([]);
-    setUnreadCount(0);
-  }, [user]);
+  const [unreadCount] = useState<number>(0);
 
   const markRead = async (): Promise<void> => {
     // Logic deactivated
@@ -78,7 +66,7 @@ export default function Sidebar(): JSX.Element {
             <Activity size={20} color="white" fill="white" />
           </div>
           <h1 className={styles.brandTitle}>
-            RONIN<span style={{ color: 'var(--primary-color)' }}>HUB</span>
+            ANI<span style={{ color: 'var(--primary-color)' }}>HUB</span>
           </h1>
         </div>
 

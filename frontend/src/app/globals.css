@@ -88,7 +88,7 @@
   --custom-bg: none;
 
   /* ============================================================
-     RONINHUB RDS — SEASONAL INTELLIGENCE TOKEN BLOCK
+     ANIHUB RDS — SEASONAL INTELLIGENCE TOKEN BLOCK
      These values are LOCKED to match the approved HUD preview.
      DO NOT modify without updating the preview reference.
      ============================================================ */
@@ -470,7 +470,7 @@ img {
 }
 
 /* ============================================================
-   RONINHUB — SETTINGS SECTOR TOKENS (S-BLOCK)
+   ANIHUB — SETTINGS SECTOR TOKENS (S-BLOCK)
    ============================================================ */
 .settings-page {
   --s-accent:       var(--primary-color);

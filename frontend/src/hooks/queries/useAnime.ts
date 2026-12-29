@@ -6,7 +6,7 @@ import { AnimeResult, PageInfo } from "@/types/anime";
 export const animeKeys = {
   all: () => ["anime"] as const,
   lists: () => [...animeKeys.all(), "list"] as const,
-  list: (filters: any) => [...animeKeys.lists(), { filters }] as const,
+  list: (filters: Record<string, unknown>) => [...animeKeys.lists(), { filters }] as const,
   details: (id: number) => [...animeKeys.all(), "detail", id] as const,
   seasonal: (year: number, season: string, page: number) => [...animeKeys.all(), "seasonal", { year, season, page }] as const,
   schedule: (day: string) => [...animeKeys.all(), "schedule", { day }] as const,
@@ -18,7 +18,7 @@ export function useDiscoverAnime(mode: string, query: string, genre: string, pag
     queryKey: animeKeys.list({ mode, query, genre, page, username }),
     queryFn: async () => {
       let endpoint = "/anime/discover";
-      const params: any = { page, genre, perPage: 50, mode };
+      const params: Record<string, unknown> = { page, genre, perPage: 50, mode };
       
       if (mode === "foryou" && username) {
         endpoint = "/anime/recommendations";

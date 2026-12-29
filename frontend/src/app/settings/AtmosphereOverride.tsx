@@ -60,13 +60,13 @@ export const AtmosphereOverride: React.FC<AtmosphereOverrideProps> = ({ config, 
           />
           {config.file ? (
             <>
-              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--s-accent)' }}>{config.file.toUpperCase()} // LOADED</span>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--s-accent)' }}>{config.file.toUpperCase()} {'// LOADED'}</span>
               <div style={{ fontSize: '9px', color: 'var(--s-text-lo)' }}>CLICK TO REPLACE ASSET</div>
             </>
           ) : (
             <>
               <span style={{ fontSize: '26px', color: 'var(--s-text-lo)' }}>⬆</span>
-              <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--s-text-md)' }}>DROP ATMOSPHERE FILE //</div>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--s-text-md)' }}>DROP ATMOSPHERE FILE {'//'}</div>
               <div style={{ fontSize: '9px', color: 'var(--s-text-lo)' }}>PNG / MP4 / WEBM — MAX 50MB</div>
             </>
           )}
@@ -86,7 +86,7 @@ export const AtmosphereOverride: React.FC<AtmosphereOverrideProps> = ({ config, 
               letterSpacing: '0.08em',
               cursor: 'pointer',
               transition: 'all 0.12s'
-            }} className="hud-btn-tactical">⬆ UPLOAD_FILE //</button>
+            }} className="hud-btn-tactical">⬆ UPLOAD_FILE {'//'}</button>
           <button 
             onClick={handleReset}
             style={{
@@ -99,7 +99,7 @@ export const AtmosphereOverride: React.FC<AtmosphereOverrideProps> = ({ config, 
               letterSpacing: '0.08em',
               cursor: 'pointer',
               transition: 'all 0.12s'
-            }} className="hud-btn-tactical">↺ RESET //</button>
+            }} className="hud-btn-tactical">↺ RESET {'//'}</button>
         </div>
 
         <SpecRow label="GLOBAL_BG" value={<span style={{ color: config.file ? 'var(--s-accent)' : 'var(--s-text-lo)' }}>{config.file ? 'ACTIVE' : 'NONE'}</span>} />

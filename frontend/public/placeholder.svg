@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 224" width="160" height="224" fill="none">
+  <rect width="160" height="224" fill="#131920"/>
+  <rect x="4" y="4" width="152" height="216" stroke="#f59e0b" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="20" y1="88" x2="140" y2="88" stroke="#f59e0b" stroke-opacity="0.2" stroke-width="1"/>
+  <line x1="20" y1="136" x2="140" y2="136" stroke="#f59e0b" stroke-opacity="0.2" stroke-width="1"/>
+  <text x="80" y="108" text-anchor="middle" fill="#f59e0b" fill-opacity="0.6" font-family="monospace" font-size="10" font-weight="700" letter-spacing="1.5">NO_SIGNAL</text>
+  <text x="80" y="124" text-anchor="middle" fill="#ffffff" fill-opacity="0.35" font-family="monospace" font-size="8" letter-spacing="1">COVER_UNAVAILABLE</text>
+</svg>

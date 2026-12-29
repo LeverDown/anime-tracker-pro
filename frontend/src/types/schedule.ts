@@ -27,9 +27,7 @@ export interface ScheduleResponse {
   meta: ScheduleMeta;
 }
 
-export interface SeasonalEntry extends AiringEntry {
-  // All fields are now in AiringEntry as optional
-}
+export type SeasonalEntry = AiringEntry;
 
 export interface SeasonalResponse {
   data: SeasonalEntry[];

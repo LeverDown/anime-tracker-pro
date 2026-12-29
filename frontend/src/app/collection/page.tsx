@@ -7,7 +7,8 @@ import {
   XCircle, Search, ChevronRight,
   TrendingUp, BarChart3, Filter,
   Layers, ChevronUp, ChevronDown, 
-  Dices, Trash2
+  Dices, Trash2, RefreshCw, Upload, X,
+  LayoutGrid, List, ArrowUpDown
 } from 'lucide-react';
 
 
@@ -16,7 +17,7 @@ import { useRouter } from 'next/navigation';
 import { useUserCollection, useUpdateProgress, useUpdateScore, useDeleteFromCollection, userKeys } from '@/hooks/queries/useUser';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/axios';
-import { Button, MediaCard, Input, Card } from '../../components/UI';
+import { Button, MediaCard, Card } from '../../components/UI';
 import styles from './collection.module.css';
 
 /* eslint-disable @next/next/no-img-element */
@@ -32,6 +33,7 @@ interface CollectionItem {
   genres: string;
   series_name?: string;
   seasons_json?: string;
+  season_year?: number | null;
 }
 
 const STATUS_MAP = [
@@ -42,10 +44,6 @@ const STATUS_MAP = [
   { id: 'Plan to Watch', label: 'PLAN TO WATCH', icon: <Clock size={16} />, color: 'var(--text-dim)' },
 ];
 
-const ALIAS_MAP: Record<string, string> = {
-  // Add canonical series alias mappings here as needed
-  // e.g. 'SHINGEKI NO KYOJIN': 'ATTACK ON TITAN',
-};
 
 /**
  * CollectionPage Protocol — v5.1 (Polymorphic MediaCard)
@@ -68,6 +66,9 @@ export default function CollectionPage(): JSX.Element {
   const [localProgress, setLocalProgress] = useState<Record<number, number>>({});
   const [importing, setImporting] = useState<boolean>(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [viewMode, setViewMode] = useState<'GRID' | 'LIST'>('GRID');
+  const [sortMode, setSortMode] = useState<'TITLE' | 'SCORE' | 'PROGRESS' | 'ADDED'>('ADDED');
+  const [showSort, setShowSort] = useState<boolean>(false);
 
   useEffect(() => {
     /* eslint-disable-next-line react-hooks/set-state-in-effect */
@@ -145,7 +146,6 @@ export default function CollectionPage(): JSX.Element {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
       alert(res.data.message || "Import Successful");
-      // Refresh collection via TanStack Query
       queryClient.invalidateQueries({ queryKey: userKeys.collection(user, "All") });
     } catch (err) {
       console.error("Import failed:", err);
@@ -174,108 +174,83 @@ export default function CollectionPage(): JSX.Element {
       .filter(item => item.title.toLowerCase().includes(search.toLowerCase()))
       .filter(item => genreFilter === 'ALL' || (item.genres && item.genres.toLowerCase().includes(genreFilter.toLowerCase())));
 
+    /**
+     * GROUPING ENGINE v8 — Graph-Based Series Name
+     *
+     * series_name is now a canonical, database-derived franchise key populated
+     * by core/series_grouper.py via AniList's relation graph. The frontend no
+     * longer guesses — it just reads what the backend already resolved.
+     *
+     * Fallback for items without a series_name: use the raw title as-is,
+     * making every unresolved title its own group (no false merges).
+     */
     const res = filtered.reduce((acc: Record<string, CollectionItem[]>, item) => {
-      let key = '';
-      if (item.series_name && item.series_name !== item.title) {
-        // Uppercase and strip any subtitle after a colon or dash to get the base key
-        key = item.series_name
-          .toUpperCase()
-          .split(/[:–—]|\s+-\s*|\s*-\s+/)[0]
-          .trim();
-      }
-      if (!key) {
-        // System-Wide Cleaning Engine: Recursive normalization
-        let clean = item.title.toUpperCase();
-        
-        // 1. Pre-split cleaning (remove common meta-tags)
-        clean = clean
-          .replace(/\s*\([^)]*\)/g, '') // Remove (TV), (Movie), (2024), etc.
-          .replace(/\s*\[[^\]]*\]/g, '') // Remove [1080p], etc.
-          .replace(/\s+(COUR|PHASE|ACT|VOLUME|VOL|CHAPTER|CH|SEASON|PART|STAGE|ARC)\s+([IVXLCDM]+|\d+)/g, '')
-          .replace(/\s+\d+(ST|ND|RD|TH)?\s+SEASON/g, '');
-        
-        // 2. Split on primary separators (colon, dash-with-spaces, parens)
-        const titleParts = clean.split(/[–—(]|\s+-\s*|\s*-\s+/);
-        let base = titleParts[0].trim();
+      const key = (item.series_name && item.series_name.trim())
+        ? item.series_name.trim()
+        : item.title;
 
-        // 3. Recursive trailing identifier removal (Digits and Roman Numerals)
-        // This handles "Mob Psycho 100 II" -> "Mob Psycho 100" -> "Mob Psycho"
-        const idRegex = /\s+(I{1,3}|IV|VI{0,3}|IX|XI{0,3}|XII|\d+)$/;
-        while (idRegex.test(base)) {
-          base = base.replace(idRegex, '').trim();
-        }
-
-        key = base || item.title.toUpperCase();
-
-        // 4. Global Alias Normalization
-        if (ALIAS_MAP[key]) key = ALIAS_MAP[key];
-      }
-
-      // BUG-004: Fallback for empty or invalid keys to prevent React key collision
-      if (!key) {
-        key = item.title.toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim() || `ID-${item.anime_id}`;
-      }
-
-      // Final normalization: collapse multiple spaces and trim
-      // This prevents invisible whitespace variants from splitting groups
-      const normalizedKey = key.replace(/\s+/g, ' ').trim();
-
-      if (!acc[normalizedKey]) acc[normalizedKey] = [];
-      acc[normalizedKey].push(item);
+      if (!acc[key]) acc[key] = [];
+      acc[key].push(item);
       return acc;
     }, {} as Record<string, CollectionItem[]>);
 
-    const romanToInt = (s: string): number => {
-      const map: Record<string, number> = {I:1,V:5,X:10,L:50,C:100,D:500,M:1000};
-      return [...s].reduce((acc, c, i, a) =>
-        map[a[i+1]] > map[c] ? acc - map[c] : acc + map[c], 0);
+    /**
+     * Sort seasons within each stack ascending by season_year (primary),
+     * then by PART/COUR number (tie-breaker for split-cours sharing a year).
+     * Items with no season_year sort to the end (announced-but-undated).
+     * latest = items[items.length - 1] (the newest season).
+     */
+    const extractPart = (title: string): number => {
+      const m = title.toUpperCase().match(/(?:PART|COUR)\s+(\d+)/);
+      return m ? parseInt(m[1]) : 1;
     };
 
-    // Sort the seasons inside each stack sequentially (using smart season/part parsing and anime_id fallback)
-    Object.keys(res).forEach(key => {
-      res[key].sort((a, b) => {
-        const getScores = (item: CollectionItem) => {
-          const title = item.title.toUpperCase();
-          
-          // Match "SEASON X" or "XND SEASON"
-          let season = 1;
-          const seasonMatch = title.match(/SEASON\s+(\d+)/) || title.match(/(\d+)(ST|ND|RD|TH)\s+SEASON/);
-          if (seasonMatch) {
-            season = parseInt(seasonMatch[1]);
-          }
-          
-          const romanMatch = title.match(/\s+(I{1,3}|IV|VI{0,3}|IX|XI{0,3}|XII)$/);
-          if (!seasonMatch && romanMatch) {
-            season = romanToInt(romanMatch[1]);
-          }
-          
-          // Match "PART X" or "COUR X"
-          let part = 1;
-          const partMatch = title.match(/PART\s+(\d+)/) || title.match(/COUR\s+(\d+)/);
-          if (partMatch) {
-            part = parseInt(partMatch[1]);
-          }
-          
-          return { season, part };
-        };
-
-        const scoreA = getScores(a);
-        const scoreB = getScores(b);
-
-        if (scoreA.season !== scoreB.season) {
-          return scoreA.season - scoreB.season;
-        }
-        if (scoreA.part !== scoreB.part) {
-          return scoreA.part - scoreB.part;
-        }
-        return a.anime_id - b.anime_id;
+    Object.values(res).forEach(items => {
+      items.sort((a, b) => {
+        const yearA = a.season_year ?? Infinity;  // undated → sort last
+        const yearB = b.season_year ?? Infinity;
+        if (yearA !== yearB) return yearA - yearB;
+        return extractPart(a.title) - extractPart(b.title);
       });
     });
 
     return res;
   }, [collection, activeTab, search, genreFilter]);
 
+
+  /** Sort the grouped entries according to sortMode */
+  const sortedGrouped = useMemo(() => {
+    const entries = Object.entries(grouped);
+    return entries.sort(([keyA, itemsA], [keyB, itemsB]) => {
+      switch (sortMode) {
+        case 'TITLE':
+          return keyA.localeCompare(keyB);
+        case 'SCORE': {
+          const scoreA = Math.max(...itemsA.map(i => i.score ?? 0));
+          const scoreB = Math.max(...itemsB.map(i => i.score ?? 0));
+          return scoreB - scoreA;
+        }
+        case 'PROGRESS': {
+          const pctA = itemsA.reduce((s, i) => s + (i.progress || 0), 0) / Math.max(itemsA.reduce((s, i) => s + (i.episodes || 1), 0), 1);
+          const pctB = itemsB.reduce((s, i) => s + (i.progress || 0), 0) / Math.max(itemsB.reduce((s, i) => s + (i.episodes || 1), 0), 1);
+          return pctB - pctA;
+        }
+        case 'ADDED':
+        default:
+          return 0; // preserve insertion order
+      }
+    });
+  }, [grouped, sortMode]);
+
+  const SORT_OPTIONS: { id: 'TITLE' | 'SCORE' | 'PROGRESS' | 'ADDED'; label: string }[] = [
+    { id: 'ADDED',    label: 'RECENTLY ADDED' },
+    { id: 'TITLE',    label: 'TITLE A→Z' },
+    { id: 'SCORE',    label: 'SCORE ↓' },
+    { id: 'PROGRESS', label: 'PROGRESS ↓' },
+  ];
+
   const activeTabIndex = STATUS_MAP.findIndex(t => t.id === activeTab);
+  void activeTabIndex;
 
   if (!mounted) return <div className={styles.skeletonCard} />;
   if (!user) return <div className={styles.emptyState}><p className={styles.emptyText}>PLEASE INITIALIZE SESSION TO VIEW COLLECTION.</p></div>;
@@ -325,35 +300,98 @@ export default function CollectionPage(): JSX.Element {
         </div>
 
         <div className={styles.searchRow}>
+          {/* Context count */}
+          <div className={styles.searchCountBadge}>
+            <span className={styles.searchCountDot} />
+            <span>{Object.values(grouped).flat().length}</span>
+            <span style={{ color: 'var(--text-dark)', marginLeft: '2px' }}>TITLES</span>
+          </div>
+
+          {/* Search input */}
           <div className={styles.searchInputWrapper}>
-            <Input 
-              icon={<Search size={14} />}
+            <Search size={13} color="var(--text-dark)" style={{ flexShrink: 0 }} />
+            <input
+              className={styles.searchInput}
               placeholder="SEARCH_NEURAL_ARCHIVE..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              style={{ borderRadius: 0, border: 'none', background: 'transparent' }}
             />
-          </div>
-          <div className={styles.actionGroup}>
-            {activeTab === 'Plan to Watch' && (
-              <Button 
-                variant="primary" 
-                size="sm"
-                onClick={() => router.push('/backlog')} 
-                icon={<Dices size={14} />}
-                className={styles.rouletteButton}
-              >
-                ROULETTE //
-              </Button>
+            {search ? (
+              <button className={styles.searchClear} onClick={() => setSearch('')}>
+                <X size={11} />
+              </button>
+            ) : (
+              <span className={styles.searchSlashHint}>/</span>
             )}
-            <Button 
-              variant="tactical" 
-              size="sm"
-              onClick={() => router.push('/stats')} 
-              icon={<BarChart3 size={14} />}
-            >
+          </div>
+
+          <div className={styles.actionGroup}>
+            {/* ── GRID / LIST toggle ───────────────────── */}
+            <div className={styles.viewToggle}>
+              <button
+                className={`${styles.viewToggleBtn} ${viewMode === 'GRID' ? styles.viewToggleBtnActive : ''}`}
+                onClick={() => setViewMode('GRID')}
+                title="Grid View"
+              >
+                <LayoutGrid size={13} />
+                GRID
+              </button>
+              <button
+                className={`${styles.viewToggleBtn} ${viewMode === 'LIST' ? styles.viewToggleBtnActive : ''}`}
+                onClick={() => setViewMode('LIST')}
+                title="List View"
+              >
+                <List size={13} />
+                LIST
+              </button>
+            </div>
+
+            {/* ── SORT dropdown ────────────────────────── */}
+            <div style={{ position: 'relative', height: '100%', display: 'flex' }}>
+              <button
+                className={`${styles.sortBtn} ${sortMode !== 'ADDED' ? styles.sortBtnActive : ''}`}
+                onClick={() => setShowSort(v => !v)}
+              >
+                <ArrowUpDown size={12} />
+                SORT
+                {sortMode !== 'ADDED' && <span className={styles.sortActiveLabel}>{sortMode}</span>}
+              </button>
+              <AnimatePresence>
+                {showSort && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.15 }}
+                    className={styles.sortDropdown}
+                  >
+                    {SORT_OPTIONS.map(opt => (
+                      <button
+                        key={opt.id}
+                        className={`${styles.sortOption} ${sortMode === opt.id ? styles.sortOptionActive : ''}`}
+                        onClick={() => { setSortMode(opt.id); setShowSort(false); }}
+                      >
+                        {sortMode === opt.id && <span style={{ color: 'hsl(var(--primary-hsl))', marginRight: '6px' }}>▶</span>}
+                        {opt.label}
+                      </button>
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {activeTab === 'Plan to Watch' && (
+              <button className={`${styles.toolbarBtn} ${styles.toolbarBtnPrimary}`} onClick={() => router.push('/backlog')}>
+                <Dices size={13} />
+                ROULETTE //
+              </button>
+            )}
+
+            <button className={styles.toolbarBtn} onClick={() => router.push('/stats')}>
+              <Activity size={13} />
               STATS
-            </Button>
+            </button>
+
             <input 
               type="file" 
               ref={fileInputRef} 
@@ -361,34 +399,44 @@ export default function CollectionPage(): JSX.Element {
               accept=".xml" 
               onChange={handleImport} 
             />
-            <Button 
-              variant="tactical" 
-              size="sm"
-              onClick={handleSync} 
-              icon={<Activity size={14} />}
+
+            {/* SYNC — primary action, glows, spins when active */}
+            <button
+              className={`${styles.toolbarBtn} ${styles.toolbarBtnPrimary}`}
+              onClick={handleSync}
               disabled={importing}
-              glow
             >
+              <motion.div
+                animate={importing ? { rotate: 360 } : { rotate: 0 }}
+                transition={importing ? { duration: 1, repeat: Infinity, ease: 'linear' } : { duration: 0 }}
+                style={{ display: 'flex' }}
+              >
+                <RefreshCw size={13} />
+              </motion.div>
               {importing ? 'SYNCING...' : 'SYNC'}
-            </Button>
-            <Button 
-              variant="tactical" 
-              size="sm"
-              onClick={() => fileInputRef.current?.click()} 
-              icon={<TrendingUp size={14} />}
+            </button>
+
+            {/* IMPORT */}
+            <button
+              className={styles.toolbarBtn}
+              onClick={() => fileInputRef.current?.click()}
               disabled={importing}
             >
+              <Upload size={13} />
               IMPORT
-            </Button>
-            <Button 
-              variant="tactical" 
-              size="sm"
+            </button>
+
+            {/* FILTERS — shows active count badge */}
+            <button
+              className={`${styles.toolbarBtn} ${showFilters ? styles.toolbarBtnFilterActive : ''}`}
               onClick={() => setShowFilters(!showFilters)}
-              icon={<Filter size={14} />}
-              glow={showFilters}
             >
+              <Filter size={13} />
               FILTERS
-            </Button>
+              {genreFilter !== 'ALL' && (
+                <span className={styles.filterActiveBadge}>1</span>
+              )}
+            </button>
           </div>
         </div>
 
@@ -401,40 +449,39 @@ export default function CollectionPage(): JSX.Element {
               style={{ overflow: 'hidden' }}
             >
               <div style={{ 
-                marginTop: '12px', 
-                padding: '12px', 
+                padding: '10px 14px', 
                 background: 'var(--packet-bg)', 
-                border: '1px solid var(--hud-footer-border)',
+                borderTop: '1px solid var(--hud-footer-border)',
                 display: 'flex',
-                flexDirection: 'column',
-                gap: '12px'
+                alignItems: 'center',
+                gap: '8px',
+                flexWrap: 'wrap',
               }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                  <span style={{ fontSize: '12px', color: 'var(--text-dark)', fontWeight: 900, fontFamily: 'var(--font-mono)', letterSpacing: '0.1em' }}>GENRE_FILTER //</span>
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    {genres.map(g => (
-                      <button
-                        key={g}
-                        onClick={() => setGenreFilter(g)}
-                        style={{
-                          padding: '5px 12px',
-                          fontSize: '11px',
-                          fontFamily: 'var(--font-mono)',
-                          fontWeight: 700,
-                          background: genreFilter === g ? 'var(--primary-color)' : 'var(--bg-deep)',
-                          color: genreFilter === g ? 'white' : 'var(--text-dim)',
-                          border: '1px solid var(--hud-footer-border)',
-                          cursor: 'pointer',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.05em',
-                          transition: 'all 0.2s'
-                        }}
-                      >
-                        {g}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <span style={{
+                  fontSize: '9px',
+                  color: 'var(--chip-category-color)',
+                  fontWeight: 900,
+                  fontFamily: 'var(--font-mono)',
+                  letterSpacing: '0.15em',
+                  flexShrink: 0,
+                }}>GENRE//</span>
+                {genres.map(g => (
+                  <button
+                    key={g}
+                    onClick={() => setGenreFilter(g)}
+                    className={`${styles.filterChip} ${genreFilter === g ? styles.filterChipActive : ''}`}
+                  >
+                    {g}
+                  </button>
+                ))}
+                {genreFilter !== 'ALL' && (
+                  <button
+                    onClick={() => setGenreFilter('ALL')}
+                    className={styles.filterClearAll}
+                  >
+                    <X size={10} /> CLEAR
+                  </button>
+                )}
               </div>
             </motion.div>
           )}
@@ -449,15 +496,77 @@ export default function CollectionPage(): JSX.Element {
         <div className={styles.emptyState}>
           <p className={styles.emptyText}>NO_INTEL_DETECTED_IN_THIS_SECTOR.</p>
         </div>
+      ) : viewMode === 'LIST' ? (
+        /* ── LIST VIEW ─────────────────────────────────────────────────── */
+        <div className={styles.listView}>
+          {sortedGrouped.map(([series, items], idx) => {
+            const latest = items[items.length - 1];  // newest season (sorted ascending by season_year)
+            const totalProg = items.reduce((sum, item) => sum + (localProgress[item.anime_id] !== undefined ? localProgress[item.anime_id] : (item.progress || 0)), 0);
+            const totalEps = items.reduce((sum, item) => sum + (item.episodes || 0), 0);
+            // If the newest season is still airing (episodes unknown), progress is indeterminate
+            const isIndeterminate = latest.episodes == null;
+            const pct = isIndeterminate ? null : Math.min(100, (totalProg / (totalEps || 1)) * 100);
+            const scoreColor = latest.score && latest.score >= 8 ? 'var(--accent-cyan)' : latest.score && latest.score >= 6 ? '#fbbf24' : 'var(--text-dim)';
+            return (
+              <motion.div
+                key={series}
+                initial={{ opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: idx * 0.03 }}
+                className={styles.listRow}
+                onClick={() => router.push(`/anime/${latest.anime_id}`)}
+              >
+                {/* Thumbnail */}
+                <img src={latest.image_url} alt={series} loading="lazy" decoding="async" className={styles.listThumb} />
+
+                {/* Title + genres */}
+                <div className={styles.listMeta}>
+                  <span className={styles.listTitle}>{series}</span>
+                  {items.length > 1 && (
+                    <span className={styles.listSeasons}>{items.length} SEASONS</span>
+                  )}
+                  <span className={styles.listGenres}>{latest.genres?.split(',').slice(0, 3).join(' · ')}</span>
+                </div>
+
+                {/* Progress bar + label */}
+                <div className={styles.listProgress}>
+                  <div className={styles.listProgressBar}>
+                    {pct !== null
+                      ? <div className={styles.listProgressFill} style={{ width: `${pct}%`, background: activeTab === 'Completed' ? 'var(--accent-cyan)' : 'var(--primary-color)' }} />
+                      : <div className={styles.listProgressFill} style={{ width: '40%', background: 'var(--text-dim)', opacity: 0.4, animation: 'pulse 1.5s ease-in-out infinite' }} />
+                    }
+                  </div>
+                  <span className={styles.listProgressLabel}>{totalProg}/{isIndeterminate ? '??' : (totalEps || '?')} EP</span>
+                </div>
+
+                {/* Score */}
+                <div className={styles.listScore} style={{ color: scoreColor }}>
+                  {latest.score ? latest.score.toFixed(1) : '—'}
+                </div>
+
+                {/* Delete */}
+                <button
+                  className={styles.listDelete}
+                  onClick={e => { e.stopPropagation(); handleDelete(latest.anime_id); }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </motion.div>
+            );
+          })}
+        </div>
       ) : (
+        /* ── GRID VIEW ─────────────────────────────────────────────────── */
         <div className={styles.collectionGrid}>
-          {Object.entries(grouped).map(([series, items], idx) => {
-            const latest = items[0];
+          {sortedGrouped.map(([series, items], idx) => {
+            const latest = items[items.length - 1];  // newest season (sorted ascending by season_year)
             const isExpanded = expandedStack === series;
 
             const totalProg = items.reduce((sum, item) => sum + (localProgress[item.anime_id] !== undefined ? localProgress[item.anime_id] : (item.progress || 0)), 0);
             const totalEpsCount = items.reduce((sum, item) => sum + (item.episodes || 0), 0);
-            const progressPercent = Math.min(100, (totalProg / (totalEpsCount || 1)) * 100);
+            // If the newest season is still airing (episodes unknown), progress is indeterminate
+            const isIndeterminate = latest.episodes == null;
+            const progressPercent = isIndeterminate ? null : Math.min(100, (totalProg / (totalEpsCount || 1)) * 100);
 
             return (
               <motion.div
@@ -614,13 +723,10 @@ export default function CollectionPage(): JSX.Element {
                   </AnimatePresence>
 
                   <div className={styles.progressBar}>
-                    <div 
-                      className={styles.progressFill} 
-                      style={{ 
-                        width: `${progressPercent}%`,
-                        background: activeTab === 'Completed' ? 'var(--accent-cyan)' : 'var(--primary-color)'
-                      }} 
-                    />
+                    {progressPercent !== null
+                      ? <div className={styles.progressFill} style={{ width: `${progressPercent}%`, background: activeTab === 'Completed' ? 'var(--accent-cyan)' : 'var(--primary-color)' }} />
+                      : <div className={styles.progressFill} style={{ width: '40%', background: 'var(--text-dim)', opacity: 0.4, animation: 'pulse 1.5s ease-in-out infinite' }} />
+                    }
                   </div>
                 </MediaCard>
               </motion.div>

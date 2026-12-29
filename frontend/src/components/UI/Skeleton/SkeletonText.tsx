@@ -14,13 +14,16 @@ export const SkeletonText: React.FC<SkeletonTextProps> = ({
 }) => {
   return (
     <div className={`${styles.skeletonText} ${className}`}>
-      {Array.from({ length: lines }).map((_, i) => (
-        <div
-          key={i}
-          className={styles.textLine}
-          style={{ width: `${Math.random() * 30 + 70}%` }}
-        />
-      ))}
+      {Array.from({ length: lines }).map((_, i) => {
+        const widths = [95, 80, 88, 72, 85];
+        return (
+          <div
+            key={i}
+            className={styles.textLine}
+            style={{ width: `${widths[i % widths.length]}%` }}
+          />
+        );
+      })}
     </div>
   );
 };

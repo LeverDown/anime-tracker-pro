@@ -6,7 +6,7 @@ export function BacklogPageHeader() {
   return (
     <header className={styles.pageHeader}>
       <div>
-        <h1 className={styles.headerTitle}>RONINHUB // BACKLOG_MANAGER // SECTOR_ACTIVE</h1>
+        <h1 className={styles.headerTitle}>ANIHUB // BACKLOG_MANAGER // SECTOR_ACTIVE</h1>
         <p className={styles.headerSub}>CONFRONT_YOUR_SHAME. CONQUER_YOUR_BACKLOG.</p>
       </div>
       <div className={styles.headerRight}>

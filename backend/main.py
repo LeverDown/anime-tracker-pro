@@ -37,8 +37,10 @@ from sqlalchemy import text
 from sqlalchemy import func
 from typing import List, Optional, Any
 from contextlib import asynccontextmanager
+from arq import create_pool
+from arq.connections import RedisSettings
 
-from core.tasks import sync_external_library_task
+
 
 # Ensure the backend directory is in the path for imports
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -50,7 +52,7 @@ from core.security import get_current_user
 from utils.image_utils import upscale_image_url
 from utils.rate_limiter import anilist_limiter  # Phase 2: shared rate limiter
 
-IS_PROD = os.getenv("NODE_ENV") == "production"
+IS_PROD = os.getenv("ENVIRONMENT", "development").lower() == "production"
 print(f"!!! [SYSTEM] Running in {'PRODUCTION' if IS_PROD else 'DEVELOPMENT'} mode (Cookie Secure: {IS_PROD}) !!!")
 
 # Initialize Sentry
@@ -79,31 +81,75 @@ async def lifespan(app: FastAPI):
     # --- Startup Logic ---
     
     # 1. Environment Validation
-    REQUIRED_ENV_VARS = ["DATABASE_URL", "JWT_SECRET"]
+    REQUIRED_ENV_VARS = ["DATABASE_URL", "JWT_SECRET", "REDIS_URL"]
     missing_vars = [var for var in REQUIRED_ENV_VARS if not os.getenv(var)]
     if missing_vars:
         raise RuntimeError(f"CRITICAL_FAILURE // Missing required environment variables: {', '.join(missing_vars)}")
 
     # 2. Database Migrations
+    # Strategy:
+    #   a) Run `alembic upgrade head` — handles fresh DBs and incremental migrations.
+    #   b) If tables already exist but alembic_version is missing (untracked schema),
+    #      stamp to head so Alembic knows the DB is current, then re-run upgrade.
+    #   c) Only fall back to SQLAlchemy create_all for genuine pre-Alembic dev envs
+    #      where alembic itself is not installed.
+    #   d) Any other error crashes loudly — silent fallback hides real problems.
+    import alembic.config
+    import alembic.command
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import inspect as sa_inspect
+
+    alembic_cfg = alembic.config.Config(os.path.join(os.path.dirname(os.path.abspath(__file__)), "alembic.ini"))
+    alembic_cfg.set_main_option("script_location", os.path.join(os.path.dirname(os.path.abspath(__file__)), "alembic"))
+
     try:
-        import alembic.config
-        import alembic.command
-        alembic_cfg = alembic.config.Config(os.path.join(os.path.dirname(os.path.abspath(__file__)), "alembic.ini"))
-        alembic_cfg.set_main_option("script_location", os.path.join(os.path.dirname(os.path.abspath(__file__)), "alembic"))
         alembic.command.upgrade(alembic_cfg, "head")
         print("[System] Database migrations applied successfully.")
     except Exception as e:
-        print(f"[System] Alembic upgrade warning: {e}")
-        # Fallback for dev environments without migrations setup
-        db.init_db()
+        err_msg = str(e)
+        # DuplicateTable means tables exist but alembic_version table is absent/empty
+        # — the DB was created via create_all (or a prior crash) without tracking.
+        # Safe fix: stamp to head so Alembic records the current state, then upgrade.
+        if "DuplicateTable" in err_msg or "already exists" in err_msg:
+            print(f"[System] Untracked schema detected ({type(e).__name__}). Stamping to head and re-running migrations...")
+            try:
+                alembic.command.stamp(alembic_cfg, "head")
+                alembic.command.upgrade(alembic_cfg, "head")
+                print("[System] Database stamped and migrations applied successfully.")
+            except Exception as stamp_err:
+                # After stamp, upgrade should be a no-op. If it still fails, something is genuinely wrong.
+                print(f"[System] CRITICAL: Migrations failed after stamp: {stamp_err}")
+                raise RuntimeError(f"Database migration unrecoverable: {stamp_err}") from stamp_err
+        else:
+            # Unknown error — crash so we don't silently run against a broken DB.
+            print(f"[System] CRITICAL: Alembic upgrade failed: {e}")
+            raise RuntimeError(f"Database migration failed: {e}") from e
     
+
+    # 3. ARQ Redis Pool (for dispatching background jobs to the worker container)
+    app.state.arq_pool = await create_pool(RedisSettings.from_dsn(os.getenv("REDIS_URL")))
+    print("[System] ARQ Redis pool initialized.")
+
     yield
     
     # --- Shutdown Logic ---
-    pass
+    if hasattr(app.state, 'arq_pool'):
+        await app.state.arq_pool.aclose()
+        print("[System] ARQ Redis pool closed.")
 
 limiter = Limiter(key_func=get_remote_address)
 app = FastAPI(title="Anime Tracker API", lifespan=lifespan)
+
+origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 from fastapi.staticfiles import StaticFiles
 import os
 
@@ -234,7 +280,7 @@ def login(user: UserLogin, request: Request, response: Response):
             sentry_sdk.capture_message(f"Security: Upgraded legacy hash for user {user.username}", level="info")
 
         # Reset counter on success
-        cache.delete(f"login_fails:{user.username}")
+        cache.delete_sync(f"login_fails:{user.username}")
         access_token = create_access_token(data={"sub": user.username})
         refresh_token = create_refresh_token(data={"sub": user.username})
         
@@ -242,13 +288,13 @@ def login(user: UserLogin, request: Request, response: Response):
         response.set_cookie(key="access_token", value=access_token, httponly=True, secure=IS_PROD, samesite="lax", max_age=3600, path="/")
         response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=IS_PROD, samesite="lax", max_age=3600*24*7, path="/")
         
-        return {"message": "Login successful", "username": user.username, "access_token": access_token, "token_type": "bearer"}
+        return {"message": "Login successful", "username": user.username}
     
     print(f"!!! [AUTH] Login FAILED for user: {user.username} !!!")
     # Track failed attempts via Redis
-    attempts = cache.get(f"login_fails:{user.username}") or 0
+    attempts = cache.get_sync(f"login_fails:{user.username}") or 0
     attempts += 1
-    cache.set(f"login_fails:{user.username}", attempts, ttl=3600)
+    cache.set_sync(f"login_fails:{user.username}", attempts, ttl=3600)
     
     if attempts >= 5:
         sentry_sdk.capture_message(
@@ -264,7 +310,7 @@ def refresh_token(request: Request, response: Response):
     if not token:
         raise HTTPException(status_code=401, detail="Refresh token missing")
         
-    if cache.get(f"blocked_token:{token}"):
+    if cache.get_sync(f"blocked_token:{token}"):
         raise HTTPException(status_code=401, detail="Token has been revoked")
         
     try:
@@ -286,7 +332,7 @@ def refresh_token(request: Request, response: Response):
         response.set_cookie(key="access_token", value=access_token, httponly=True, secure=IS_PROD, samesite="lax", max_age=3600, path="/")
         response.set_cookie(key="refresh_token", value=token, httponly=True, secure=IS_PROD, samesite="lax", max_age=7*24*60*60, path="/")
         
-        return {"access_token": access_token, "token_type": "bearer"}
+        return {"message": "Token refreshed successfully"}
     except Exception as e:
         sentry_sdk.capture_exception(e)
         raise HTTPException(status_code=401, detail="Could not validate credentials")
@@ -296,7 +342,7 @@ def logout(request: Request, response: Response, current_user: str = Depends(get
     refresh_token = request.cookies.get("refresh_token")
     if refresh_token:
         # Blocklist the token in Redis to prevent reuse
-        cache.set(f"blocked_token:{refresh_token}", "revoked", ttl=7*24*3600)
+        cache.set_sync(f"blocked_token:{refresh_token}", "revoked", ttl=7*24*3600)
     
     # Securely clear cookies
     response.delete_cookie(key="access_token", path="/", httponly=True, secure=IS_PROD, samesite="lax")
@@ -338,7 +384,7 @@ def update_theme(data: ThemeUpdate, current_user: str = Depends(get_current_user
 
 # --- Anime APIs ---
 @app.get("/api/anime/discover")
-def discover_anime(
+async def discover_anime(
     mode: str = "search", 
     query: Optional[str] = None, 
     genre: Optional[str] = None, 
@@ -352,15 +398,15 @@ def discover_anime(
     effective_mode = "top" if mode == "top" or mode == "trending" else mode
     
     genres = [genre] if genre else None
-    data, page_info = al.fetch_anilist(query=query, mode=effective_mode, genres=genres, page=page, perPage=final_per_page)
+    data, page_info = await al.fetch_anilist(query=query, mode=effective_mode, genres=genres, page=page, perPage=final_per_page)
     return {"data": data, "pageInfo": page_info}
 
 from utils.schedule_utils import ScheduleFetchError
 
 @app.get("/api/anime/schedule")
-def get_schedule(day: str, timezone: str = "UTC"):
+async def get_schedule(day: str, timezone: str = "UTC"):
     try:
-        data = al.fetch_airing_schedule(day, timezone)
+        data = await al.fetch_airing_schedule(day, timezone)
         return JSONResponse(status_code=200, content={
             "data": data,
             "meta": {
@@ -374,42 +420,43 @@ def get_schedule(day: str, timezone: str = "UTC"):
         return JSONResponse(status_code=503, content={"error": "schedule_unavailable", "message": str(e)})
     except ValueError as e:
         return JSONResponse(status_code=422, content={"error": "invalid_params", "message": str(e)})
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": "internal_error", "message": str(e)})
 
 @app.get("/api/anime/recommendations")
-def get_recommendations(username: str, genre: Optional[str] = None, page: int = 1, perPage: int = 50, current_user: str = Depends(get_current_user)):
+async def get_recommendations(username: str, genre: Optional[str] = None, page: int = 1, perPage: int = 50, current_user: str = Depends(get_current_user)):
     verify_owner(current_user, username)
     if genre == "": genre = None
-    items = db.get_user_anime(username, "All")
-    
-    if not items:
-        data, page_info = al.fetch_anilist(mode="top", perPage=perPage, page=page, genres=[genre] if genre else None)
+
+    # 1. Hot Cache lookup — O(1) memory read (pre-computed by worker on every write)
+    cache_key = f"user:{username}:genre_weights"
+    genre_weights = await cache.get(cache_key)
+
+    # 2. Postgres source-of-truth fallback
+    if not genre_weights:
+        with db.get_db() as session:
+            user_record = session.query(db.User).filter(db.User.username == username).first()
+            if user_record and user_record.genre_weights:
+                genre_weights = user_record.genre_weights
+                await cache.set(cache_key, genre_weights, ttl=86400)  # Re-warm cache
+
+    # 3. Cold-start short-circuit — new user with no collection signal yet
+    if not genre_weights:
+        data, page_info = await al.fetch_anilist(mode="trending", perPage=perPage, page=page, genres=[genre] if genre else None)
         return {"data": data, "pageInfo": page_info}
 
-    # Signal Maps
-    status_weights = {"Completed": 3, "Watching": 2, "Plan to Watch": 1, "Dropped": -1}
-    genre_weights = {}
-    user_anime_ids = set() # Stores both AniList and MAL IDs
-
-    for item in items:
-        anime_id, status, score, genres_str = item[1], item[4], item[5], item[7]
-        user_anime_ids.add(anime_id)
-        if item[13]: user_anime_ids.add(item[13]) # idMal
-        
-        # Calculate weights
-        multiplier = (score / 5.0) if score > 0 else 1.0
-        base_w = status_weights.get(status, 1)
-        if status == "Dropped" and (item[12] if len(item) > 12 else None): base_w = -3
-        final_w = base_w * multiplier
-
-        # Genres
-        if genres_str:
-            for g in [x.strip() for x in genres_str.split(',') if x.strip()]:
-                genre_weights[g] = genre_weights.get(g, 0) + final_w
-        
-        # NOTE: For deep tags and studios, we'd ideally have them in the DB.
-        # Since they aren't, we rely on the genre signal mostly, but we'll 
-        # apply a studio boost for very highly rated shows if we can fetch them.
-        # For now, we'll focus on the Sequel Awareness and improved candidate scoring.
+    # 4. Optimised 2-column collection filter — bypass full ORM row overhead
+    user_anime_ids = set()
+    with db.get_db() as session:
+        ids = session.execute(text('''
+            SELECT a.anilist_id, a.mal_id
+            FROM anime a
+            JOIN user_anime_list ual ON a.id = ual.anime_id
+            WHERE LOWER(ual.user_id) = LOWER(:user)
+        '''), {"user": username}).fetchall()
+        for anilist_id, mal_id in ids:
+            if anilist_id: user_anime_ids.add(anilist_id)
+            if mal_id: user_anime_ids.add(mal_id)
 
     # ENDLESS_HORIZON Protocol: If we need more than the first 150 candidates,
     # we switch to a stream-based discovery while still filtering for collection duplicates.
@@ -417,7 +464,7 @@ def get_recommendations(username: str, genre: Optional[str] = None, page: int = 
     
     if is_beyond_pool:
         # Fetch fresh data for this specific page
-        stream_candidates, stream_page_info = al.fetch_anilist(mode="top", perPage=perPage, page=page, genres=[genre] if genre else None)
+        stream_candidates, stream_page_info = await al.fetch_anilist(mode="top", perPage=perPage, page=page, genres=[genre] if genre else None)
         # Still apply basic collection filter
         filtered_stream = [a for a in stream_candidates if a['mal_id'] not in user_anime_ids and (not a['idMal'] or a['idMal'] not in user_anime_ids)]
         return {
@@ -430,7 +477,7 @@ def get_recommendations(username: str, genre: Optional[str] = None, page: int = 
         }
 
     # Fetch 150 candidates with relations/tags/studios for the deep-scoring pool
-    candidates, _ = al.fetch_anilist(mode="top", perPage=150, genres=[genre] if genre else None)
+    candidates, _ = await al.fetch_anilist(mode="top", perPage=150, genres=[genre] if genre else None)
     
     scored_candidates = []
     for anime in candidates:
@@ -499,30 +546,43 @@ def get_collection(username: str, status_filter: str = "All", current_user: str 
     result = []
     for item in items:
         result.append({
-            "username": item[0], "anime_id": item[1], "title": item[2], 
-            "image_url": upscale_image_url(item[3]),
-            "status": item[4], "score": item[5], "episodes": item[6], "genres": item[7],
-            "review": item[8], "progress": item[9], "seasons_json": item[10],
-            "coop_friend_username": item[11] if len(item) > 11 else None,
-            "drop_reason": item[12] if len(item) > 12 else None,
-            "idMal": item[13] if len(item) > 13 else None,
-            "custom_tags": item[14] if len(item) > 14 else None,
-            "private_notes": item[15] if len(item) > 15 else None,
-            "score_story": item[16] if len(item) > 16 else None,
-            "score_art": item[17] if len(item) > 17 else None,
-            "score_sound": item[18] if len(item) > 18 else None,
-            "series_name": item[19] if len(item) > 19 else None,
+            "username":              item.username,
+            "anime_id":              item.anime_id,
+            "title":                 item.title,
+            "image_url":             upscale_image_url(item.image_url),
+            "status":                item.status,
+            "score":                 item.score,
+            "episodes":              item.episodes,
+            "genres":                item.genres,
+            "review":                item.review,
+            "progress":              item.progress,
+            "seasons_json":          item.seasons_json,
+            "coop_friend_username":  item.coop_friend_username,
+            "drop_reason":           item.drop_reason,
+            "idMal":                 item.idMal,
+            "custom_tags":           item.custom_tags,
+            "private_notes":         item.private_notes,
+            "score_story":           item.score_story,
+            "score_art":             item.score_art,
+            "score_sound":           item.score_sound,
+            "series_name":           item.series_name,
+            "season_year":           item.season_year,
         })
     return {"data": result}
 
 @app.post("/api/collection")
-def save_collection(data: AnimeSave, background_tasks: BackgroundTasks, current_user: str = Depends(get_current_user)):
+async def save_collection(data: AnimeSave, request: Request, current_user: str = Depends(get_current_user)):
     verify_owner(current_user, data.username)
     high_res_url = upscale_image_url(data.image_url)
-    db.save_anime_to_db(data.username, data.anime_id, data.title, high_res_url, 
+    db.save_anime_to_db(data.username, data.anime_id, data.title, high_res_url,
                         data.status, data.score, data.episodes, data.genres,
                         data.coop_friend_username, data.drop_reason, data.idMal)
-    
+    await request.app.state.arq_pool.enqueue_job(
+        'compute_user_genre_weights',
+        data.username,
+        _job_id=f"compute_weights:{data.username}",
+        _defer_by=10
+    )
     return {"message": "Saved to collection"}
 
 class ProgressUpdate(BaseModel):
@@ -610,9 +670,15 @@ def update_score(data: ScoreUpdate, current_user: str = Depends(get_current_user
     return {"message": "Score updated"}
 
 @app.delete("/api/collection")
-def delete_collection(username: str, anime_id: int, current_user: str = Depends(get_current_user)):
+async def delete_collection(username: str, anime_id: int, request: Request, current_user: str = Depends(get_current_user)):
     verify_owner(current_user, username)
     db.delete_anime_from_db(username, anime_id)
+    await request.app.state.arq_pool.enqueue_job(
+        'compute_user_genre_weights',
+        username,
+        _job_id=f"compute_weights:{username}",
+        _defer_by=10
+    )
     return {"message": "Deleted from collection"}
 
 class SeriesNameUpdate(BaseModel):
@@ -634,41 +700,62 @@ from datetime import datetime, timedelta
 @app.get("/api/user/stats/{username}")
 def get_user_stats(username: str, current_user: str = Depends(get_current_user)):
     verify_owner(current_user, username)
-    # Total episodes from current progress (More accurate for live syncing)
-    with db.get_db() as conn:
-        total_episodes = conn.execute(
-            text('SELECT SUM(episodes_watched) FROM user_anime_list WHERE LOWER(user_id) = LOWER(:u)'), 
-            {'u': username}
-        ).scalar() or 0
-
-        
-    # Anime list metrics
-    items = db.get_user_anime(username, "All")
-    total_anime = len(items)
     
-    total_score = 0
-    scored_count = 0
+    with db.get_db() as conn:
+        # Aggregate episodes and mean score natively in Postgres (O(1))
+        # NULLIF(score, 0) ensures unscored entries (0) are ignored in the AVG calculation.
+        stats_row = conn.execute(
+            text('''
+                SELECT 
+                    COUNT(*), 
+                    COALESCE(SUM(episodes_watched), 0), 
+                    COALESCE(AVG(NULLIF(score, 0)), 0.0) 
+                FROM user_anime_list 
+                WHERE LOWER(user_id) = LOWER(:u)
+            '''), 
+            {'u': username}
+        ).first()
+        
+        total_anime = stats_row[0] or 0
+        total_episodes = stats_row[1] or 0
+        mean_score = float(stats_row[2]) or 0.0
+
+        # Lightweight genre projection (drastically cuts memory vs full ORM load)
+        genre_rows = conn.execute(
+            text('''
+                SELECT a.genres 
+                FROM anime a 
+                JOIN user_anime_list ual ON a.id = ual.anime_id 
+                WHERE LOWER(ual.user_id) = LOWER(:u)
+            '''), 
+            {'u': username}
+        ).fetchall()
+
     genre_counts = {}
     
-    for item in items:
-        # Score calculation
-        score = item[5]
-        if score and score > 0:
-            total_score += score
-            scored_count += 1
+    for row in genre_rows:
+        genres_val = row[0]
+        if not genres_val:
+            continue
             
-        # Genre distribution
-        genres_str = item[7]
-        if genres_str:
-            for g in [x.strip() for x in genres_str.split(',') if x.strip()]:
-                genre_counts[g] = genre_counts.get(g, 0) + 1
-                
-    mean_score = (total_score / scored_count) if scored_count > 0 else 0.0
-    
+        try:
+            # Handle legacy string format "Action, Adventure" vs new JSON `[{"name": "Action"}]`
+            if isinstance(genres_val, list):
+                for g in genres_val:
+                    if isinstance(g, dict) and 'name' in g:
+                        name = g['name'].strip().title()
+                        genre_counts[name] = genre_counts.get(name, 0) + 1
+            elif isinstance(genres_val, str):
+                for g in [x.strip().title() for x in genres_val.split(',') if x.strip()]:
+                    genre_counts[g] = genre_counts.get(g, 0) + 1
+        except Exception:
+            # Skip corrupted legacy rows silently
+            pass
+            
     return {
         "total_anime": total_anime,
         "total_episodes": total_episodes,
-        "mean_score": mean_score,
+        "mean_score": round(mean_score, 2),
         "genre_counts": genre_counts
     }
 
@@ -681,25 +768,50 @@ def purge_all_data(username: str, current_user: str = Depends(get_current_user))
 @app.get("/api/collection/backlog")
 def get_backlog(username: str, current_user: str = Depends(get_current_user)):
     verify_owner(current_user, username)
-    items = db.get_user_anime(username, "Plan to Watch")
-    total_eps = sum((item[6] or 12) for item in items)
     
-    # BUG-002: Improved backlog estimation using 30-day window
-    with db.engine.connect() as conn:
+    with db.get_db() as conn:
+        # 1. Total Unwatched Episodes (COALESCE to 0 if list is empty)
+        total_eps = conn.execute(
+            text('''
+                SELECT COALESCE(SUM(a.episodes), 0)
+                FROM anime a
+                JOIN user_anime_list ual ON a.id = ual.anime_id
+                WHERE LOWER(ual.user_id) = LOWER(:u) AND ual.status = 'Plan to Watch'
+            '''),
+            {'u': username}
+        ).scalar() or 0
+        
+        # 2. Recent Watch History (30 Days)
         thirty_days_ago = datetime.now() - timedelta(days=30)
         recent_count = conn.execute(
-            text('SELECT count(*) FROM watch_history WHERE username = :u AND timestamp > :cutoff'), 
+            text('SELECT count(*) FROM watch_history WHERE LOWER(username) = LOWER(:u) AND timestamp > :cutoff'), 
             {'u': username, 'cutoff': thirty_days_ago}
         ).scalar() or 0
         
+        # 3. Random Roulette Pick (Fast per-user table scan)
+        roulette_row = conn.execute(
+            text('''
+                SELECT a.anilist_id, a.mal_id, a.title_romaji, a.image_url, a.episodes, a.genres
+                FROM anime a
+                JOIN user_anime_list ual ON a.id = ual.anime_id
+                WHERE LOWER(ual.user_id) = LOWER(:u) AND ual.status = 'Plan to Watch'
+                ORDER BY RANDOM() LIMIT 1
+            '''),
+            {'u': username}
+        ).first()
+
     eps_per_week = max((recent_count / 4.2), 5.0) # 4.2 weeks in a month
     weeks_to_clear = total_eps / eps_per_week
     
     roulette = None
-    if items:
-        r_item = random.choice(items)
+    if roulette_row:
         roulette = {
-            "anime_id": r_item[1], "title": r_item[2], "image_url": r_item[3], "episodes": r_item[6], "genres": r_item[7]
+            "anime_id":  roulette_row.anilist_id or roulette_row.mal_id,
+            "title":     roulette_row.title_romaji,
+            "image_url": roulette_row.image_url,
+            "episodes":  roulette_row.episodes,
+            # Handle legacy string/JSON format to ensure frontend gets a clean string
+            "genres":    ", ".join([g.get('name', '') for g in roulette_row.genres]) if isinstance(roulette_row.genres, list) else roulette_row.genres
         }
         
     return {
@@ -713,27 +825,41 @@ def export_collection(username: str, current_user: str = Depends(get_current_use
     # SEC-002: Verify ownership before allowing export (IDOR Protection)
     verify_owner(current_user, username)
     items = db.get_user_anime(username, "All")
-    # Transform into clean object list for JSON export
+    # Tuple index map (from database.get_user_anime):
+    # 0=username, 1=anime_id, 2=title, 3=image_url, 4=status, 5=score,
+    # 6=episodes, 7=genres, 8=review, 9=progress, 10=seasons_json,
+    # 11=coop_friend_username, 12=drop_reason, 13=idMal,
+    # 14=custom_tags, 15=private_notes, 16=score_story,
+    # 17=score_art, 18=score_sound, 19=series_name
     export_data = []
     for item in items:
         export_data.append({
-            "id": item[0],
-            "anime_id": item[1],
-            "title": item[2],
-            "image_url": item[3],
-            "status": item[4],
-            "score": item[5],
-            "episodes": item[6],
-            "genres": item[7],
-            "series_name": item[8]
+            "anime_id":      item.anime_id,
+            "title":         item.title,
+            "image_url":     item.image_url,
+            "status":        item.status,
+            "score":         item.score,
+            "episodes":      item.episodes,
+            "genres":        item.genres,
+            "review":        item.review,
+            "progress":      item.progress,
+            "drop_reason":   item.drop_reason,
+            "mal_id":        item.idMal,
+            "custom_tags":   item.custom_tags,
+            "private_notes": item.private_notes,
+            "score_story":   item.score_story,
+            "score_art":     item.score_art,
+            "score_sound":   item.score_sound,
+            "series_name":   item.series_name,
         })
     return export_data
 
+
 @app.get("/api/anime/details/{media_id}")
-def get_anime_details(media_id: int):
+async def get_anime_details(media_id: int):
     with db.get_db() as session:
         engine = MetadataEngine(session)
-        return engine.resolve_anime_details(media_id)
+        return await engine.resolve_anime_details(media_id)
 
 
 # --- Backlog & Preferences ---
@@ -792,7 +918,7 @@ def get_anime_list(status: str, username: str = Depends(get_current_user)):
         ]
 
 @app.patch("/api/anime/{id}/status")
-def update_status(id: int, data: StatusUpdate, username: str = Depends(get_current_user)):
+def update_status(id: str, data: StatusUpdate, username: str = Depends(get_current_user)):
     status_map = {
         "PLAN_TO_WATCH": "Plan to Watch",
         "WATCHING": "Watching",
@@ -872,7 +998,7 @@ def update_preferences(data: PreferencesUpdate, username: str = Depends(get_curr
 def get_episode_summary(idMal: int, episode: int):
     # Phase 4: 60min TTL for episode summaries — reduces Jikan load during AniList outages
     cache_key = f"ep_summary:{idMal}:{episode}"
-    cached = cache.get(cache_key)
+    cached = cache.get_sync(cache_key)
     if cached:
         return cached
     try:
@@ -881,7 +1007,7 @@ def get_episode_summary(idMal: int, episode: int):
             data = r.json().get('data', {})
             synopsis = data.get('synopsis')
             result = {"synopsis": synopsis} if synopsis else {"synopsis": "No spoiler-free summary available for this episode."}
-            cache.set(cache_key, result, ttl=3600)  # 60min: episode summaries
+            cache.set_sync(cache_key, result, ttl=3600)  # 60min: episode summaries
             return result
         return {"synopsis": "Could not fetch summary from Jikan API."}
     except Exception as e:
@@ -890,21 +1016,23 @@ def get_episode_summary(idMal: int, episode: int):
 
 # ── Seasonal Charts ────────────────────────────────────────────────────────────
 @app.get("/api/anime/seasonal")
-def get_seasonal(year: int, season: str, page: int = 1):
+async def get_seasonal(year: int, season: str, page: int = 1):
     try:
-        result = al.fetch_seasonal_intel(year, season, page)
+        result = await al.fetch_seasonal_intel(year, season, page)
         return JSONResponse(status_code=200, content=result)
     except ScheduleFetchError as e:
         return JSONResponse(status_code=503, content={"error": "schedule_unavailable", "message": str(e)})
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": "internal_error", "message": str(e)})
 
 @app.get("/api/anime/top")
-def get_top_anime(page: int = 1, per_page: int = 50, genre: Optional[str] = None, year: Optional[int] = None):
-    data, page_info = al.fetch_anilist_top(page, per_page, genre, year)
+async def get_top_anime(page: int = 1, per_page: int = 50, genre: Optional[str] = None, year: Optional[int] = None):
+    data, page_info = await al.fetch_anilist_top(page, per_page, genre, year)
     return {"data": data, "pageInfo": page_info}
 
 @app.get("/api/anime/relations/smart")
-def get_smart_relations(idMal: int):
-    return {"data": al.fetch_anilist_relations(idMal)}
+async def get_smart_relations(idMal: int):
+    return {"data": await al.fetch_anilist_relations(idMal)}
 
 
 
@@ -1003,104 +1131,10 @@ from fastapi import BackgroundTasks
 
 import time
 
-def fetch_missing_metadata_task(username: str):
-    """Background worker to fetch images/genres for imported MAL entries."""
-    with db.get_db() as conn:
-        # We look for anime records linked to this user that lack an image_url
-        missing = conn.execute(
-            text("""
-                SELECT a.anilist_id, a.mal_id, a.title_romaji, a.id 
-                FROM anime a
-                JOIN user_anime_list ul ON a.id = ul.anime_id
-                WHERE ul.user_id = :uid AND (a.image_url = '' OR a.image_url IS NULL)
-            """),
-            {"uid": username}
-        ).fetchall()
-        
-    if not missing:
-        return
 
-    print(f"[Metadata Task] Syncing {len(missing)} titles for {username}...")
-    for aid, mid, title, anime_uuid in missing:
-        try:
-            # Phase 2: acquire a rate-limiter token instead of time.sleep(2.0)
-            anilist_limiter.acquire()
-            # Try to fetch exact match from AniList using MAL ID
-            best_match = al.fetch_anilist_media(mid, is_mal=True)
-            
-            img_url = None
-            genres_json = "[]"
-            anilist_id = None
-            
-            title_english_val = None
-            title_romaji_val = None
-            title_native_val = None
-            title_sort_val = None
-
-            if best_match:
-                img_url = best_match['images']['jpg']['image_url']
-                genres_json = json.dumps(best_match['genres'])
-                anilist_id = best_match.get('idAniList')
-                
-                title_english_val = best_match.get('title_english')
-                title_romaji_val = best_match.get('title_romaji')
-                title_native_val = best_match.get('title_native')
-                if title_english_val or title_romaji_val:
-                    from utils.title_utils import compute_sort_title
-                    title_sort_val = compute_sort_title(title_english_val or title_romaji_val)
-            else:
-                # Fallback to Jikan (MAL API) if AniList doesn't have this ID mapped
-                try:
-                    import requests
-                    from utils.fallback_logger import log_fallback_event
-                    # Phase 1: log the fallback before calling Jikan
-                    log_fallback_event("fetch_missing_metadata_task", "no_anilist_match", mal_id=mid)
-                    r = requests.get(f"https://api.jikan.moe/v4/anime/{mid}", timeout=10)
-                    if r.status_code == 200:
-                        j_data = r.json().get('data', {})
-                        img_url = j_data.get('images', {}).get('jpg', {}).get('large_image_url')
-                        genres_json = json.dumps([{"name": g.get("name")} for g in j_data.get('genres', [])])
-                except Exception as je:
-                    print(f"Jikan fallback failed for {title}: {je}")
-            
-            # If both fail, mark as 'not_found' to prevent infinite retries
-            if not img_url:
-                img_url = "not_found"
-                
-            # Update Anime DB (Master record)
-            with db.get_db() as session:
-                session.execute(
-                    text("""
-                        UPDATE anime 
-                        SET image_url = :img, 
-                            genres = CAST(:genres AS JSON), 
-                            anilist_id = COALESCE(:anilist_id, anilist_id),
-                            title_english = COALESCE(:title_english, title_english),
-                            title_romaji = COALESCE(:title_romaji, title_romaji),
-                            title_native = COALESCE(:title_native, title_native),
-                            title_sort = COALESCE(:title_sort, title_sort)
-                        WHERE id = :id
-                    """),
-                    {
-                        "img": img_url,
-                        "genres": genres_json,
-                        "anilist_id": anilist_id,
-                        "title_english": title_english_val,
-                        "title_romaji": title_romaji_val,
-                        "title_native": title_native_val,
-                        "title_sort": title_sort_val,
-                        "id": anime_uuid
-                    }
-                )
-                session.commit()
-            
-            # Sleep adequately to prevent 429 Too Many Requests
-            time.sleep(2.0) 
-        except Exception as e:
-            print(f"Failed to sync metadata for {title}: {e}")
 
 @app.post("/api/import/mal")
-async def import_mal(username: str, background_tasks: BackgroundTasks, current_user: str = Depends(get_current_user), file: UploadFile = File(...)):
+async def import_mal(username: str, request: Request, current_user: str = Depends(get_current_user), file: UploadFile = File(...)):
     verify_owner(current_user, username)
     content = await file.read()
     try:
@@ -1148,9 +1182,20 @@ async def import_mal(username: str, background_tasks: BackgroundTasks, current_u
 
     if import_list:
         stats = db.batch_import_anime(username, import_list)
-        
-        # Offload the processing to the background
-        background_tasks.add_task(fetch_missing_metadata_task, username)
+
+        # Offload metadata fetch and weight recomputation to the worker
+        await request.app.state.arq_pool.enqueue_job(
+            'fetch_missing_metadata', 
+            username,
+            _job_id=f"sync_meta:{username}",
+            _defer_by=2
+        )
+        await request.app.state.arq_pool.enqueue_job(
+            'compute_user_genre_weights',
+            username,
+            _job_id=f"compute_weights:{username}",
+            _defer_by=10
+        )
         
         return {
             "message": "Import sequence initiated. Your collection will update shortly.",
@@ -1162,23 +1207,36 @@ async def import_mal(username: str, background_tasks: BackgroundTasks, current_u
     return {"message": "No anime found to import."}
 
 @app.post("/api/sync/anilist")
-async def sync_anilist(username: str, background_tasks: BackgroundTasks, current_user: str = Depends(get_current_user)):
+async def sync_anilist(username: str, request: Request, background_tasks: BackgroundTasks, current_user: str = Depends(get_current_user)):
     verify_owner(current_user, username)
     """
     Syncs the user's collection with AniList using the app username.
     Assumes AniList username is the same as the app username.
     """
     try:
-        # Fetch from AniList
-        # Note: We do it synchronously for the first page to give immediate feedback if possible,
-        # but for safety let's offload the whole thing.
         background_tasks.add_task(execute_anilist_sync, username)
+        
+        # Defer metadata sync by 15s to let AniList sync complete
+        await request.app.state.arq_pool.enqueue_job(
+            'fetch_missing_metadata', 
+            username,
+            _job_id=f"sync_meta:{username}",
+            _defer_by=15
+        )
+
+        # Defer weight recomputation by 30s
+        await request.app.state.arq_pool.enqueue_job(
+            'compute_user_genre_weights',
+            username,
+            _job_id=f"compute_weights:{username}",
+            _defer_by=30
+        )
         return {"message": "SYNC_PROTOCOL_INITIATED // ARCHIVE_UPDATE_IN_PROGRESS"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/import/animeschedule")
-async def import_animeschedule(username: str, background_tasks: BackgroundTasks, current_user: str = Depends(get_current_user), file: UploadFile = File(...)):
+async def import_animeschedule(username: str, request: Request, current_user: str = Depends(get_current_user), file: UploadFile = File(...)):
     verify_owner(current_user, username)
     content = await file.read()
     try:
@@ -1214,7 +1272,7 @@ async def import_animeschedule(username: str, background_tasks: BackgroundTasks,
         if not isinstance(data, list):
             raise HTTPException(status_code=400, detail="UNSUPPORTED_JSON_STRUCTURE")
 
-        # Map AnimeSchedule statuses to RoninHub internal schema
+        # Map AnimeSchedule statuses to AniHub internal schema
         STATUS_MAP = {
             "watching": "Watching",
             "current": "Watching",
@@ -1255,7 +1313,18 @@ async def import_animeschedule(username: str, background_tasks: BackgroundTasks,
 
         if import_list:
             stats = db.batch_import_anime(username, import_list)
-            background_tasks.add_task(fetch_missing_metadata_task, username)
+            await request.app.state.arq_pool.enqueue_job(
+                'fetch_missing_metadata', 
+                username,
+                _job_id=f"sync_meta:{username}",
+                _defer_by=2
+            )
+            await request.app.state.arq_pool.enqueue_job(
+                'compute_user_genre_weights',
+                username,
+                _job_id=f"compute_weights:{username}",
+                _defer_by=10
+            )
             return {
                 "message": "IMPORT_SUCCESS // METADATA_SYNC_QUEUED",
                 "inserted": stats['inserted'],
@@ -1267,18 +1336,16 @@ async def import_animeschedule(username: str, background_tasks: BackgroundTasks,
         print(f"[Import Error]: {str(e)}")
         raise HTTPException(status_code=500, detail=f"INTERNAL_PARSER_ERROR: {str(e)}")
 
-def execute_anilist_sync(username: str):
+async def execute_anilist_sync(username: str):
     """Actual worker logic for AniList sync."""
     print(f"[Sync] Starting AniList sync for {username}...")
     import anilist as al
     import database as db
     
-    data_list = al.fetch_anilist_user_list(username)
+    data_list = await al.fetch_anilist_user_list(username)
     if data_list:
         db.batch_import_anime(username, data_list)
-        # Fetch metadata for any missing ones
-        fetch_missing_metadata_task(username)
-        print(f"[Sync] AniList sync complete for {username}")
+        print(f"[Sync] AniList sync complete for {username}. Background ARQ worker will fetch metadata.")
     else:
         print(f"[Sync] No data found or error for {username}")
 

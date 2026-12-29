@@ -14,7 +14,7 @@ export const ThreatAssessment: React.FC<ThreatAssessmentProps> = ({
   stats,
   entries
 }) => {
-  // Max values for bar widths (calibrated for RoninHub metrics)
+  // Max values for bar widths (calibrated for AniHub metrics)
   const maxNodes = 50;
   const maxEps = 500;
   const maxWeeks = 52;

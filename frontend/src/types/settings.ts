@@ -1,3 +1,5 @@
+import type { UserProfile } from '@/api/user';
+
 export type PresetName = 'NEURAL_DARK' | 'CRYOGENIC' | 'SPECTRAL' | 'EUPHORIC' | 'OVERRIDE' | 'HAZARD';
 export type Visibility = 'PUBLIC' | 'PRIVATE';
 export type DeliveryMode = 'IN_APP' | 'PUSH' | 'IN_APP + PUSH' | 'NONE';
@@ -31,7 +33,7 @@ export interface SettingsState {
   atmosphere: AtmosphereConfig;
   notifications: NotificationPrefs;
   customColor: string; // Hex code
-  profile: any | null; // UserProfile
+  profile: UserProfile | null;
   isDirty: boolean;
   dirtyCount: number;
 }

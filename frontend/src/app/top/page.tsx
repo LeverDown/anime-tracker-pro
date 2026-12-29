@@ -1,11 +1,13 @@
 "use client";
 import { useState, useEffect, Suspense } from 'react';
-import { Trophy, ChevronLeft, ChevronRight, Filter, ChevronDown, Activity, Target, Calendar } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Filter, ChevronDown, Activity, Target, Calendar } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import api from '../../api/client';
 import { Button } from '../../components/UI';
 import { DataPacket } from '../../components/UI/DataPacket/DataPacket';
+import { AnimeResult } from '@/types/anime';
+import { AnimeStatus, AnimeFormat } from '@/types/seasonal';
 import styles from './top.module.css';
 
 const GENRES = [
@@ -16,7 +18,7 @@ const GENRES = [
 
 function TopContent() {
   const router = useRouter();
-  const [results, setResults] = useState<any[]>([]);
+  const [results, setResults] = useState<AnimeResult[]>([]);
   const [loading, setLoading] = useState(true);
   const [genre, setGenre] = useState('');
   const [year, setYear] = useState<number | ''>('');
@@ -33,7 +35,7 @@ function TopContent() {
       setLoading(true);
       try {
         const validPage = isNaN(page) || page < 1 ? 1 : page;
-        const params: any = { page: validPage };
+        const params: Record<string, unknown> = { page: validPage };
         if (genre) params.genre = genre;
         if (year) params.year = year;
         
@@ -42,7 +44,7 @@ function TopContent() {
           setResults(res.data.data || []);
           setLoading(false);
         }
-      } catch (err) {
+      } catch {
         if (isMounted) setLoading(false);
       }
     };
@@ -55,7 +57,7 @@ function TopContent() {
       <header className={styles.header}>
         <div className={styles.headerTop}>
           <h1 className={styles.title}>
-            <span style={{ color: 'var(--primary-color)' }}>//</span> ELITE 100
+            <span style={{ color: 'var(--primary-color)' }}>{'//'}</span> ELITE 100
           </h1>
           <div className={styles.sectorInfo}>
             <span><Activity size={14} color="var(--primary-color)" /> SYS // GLOBAL_RANKINGS</span>
@@ -181,8 +183,9 @@ function TopContent() {
                 coverImage={{ large: anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url, medium: anime.images?.jpg?.image_url, extraLarge: anime.images?.jpg?.large_image_url, color: '#3db4f2' }}
                 averageScore={anime.score ? (anime.score * 10) : null}
                 episodes={anime.episodes ?? null}
-                status={anime.status || 'FINISHED'}
-                format={anime.type || 'TV'}
+                genres={anime.genres?.map(g => g.name) || []}
+                status={(anime.status === 'Finished Airing' ? 'FINISHED' : 'RELEASING') as AnimeStatus}
+                format={(anime.type?.toUpperCase() as AnimeFormat) || 'TV'}
                 index={i}
                 showSpecs={false}
                 onSelect={() => router.push(`/anime/${anime.mal_id}`)}

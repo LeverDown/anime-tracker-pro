@@ -1,16 +1,18 @@
 "use client";
-import React, { useState, useEffect, useContext, Suspense, JSX } from 'react';
+import React, { useState, useContext, JSX } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Search, TrendingUp, Sparkles,
+  TrendingUp, Sparkles,
   ChevronLeft, ChevronRight,
-  Plus, Check, Bookmark, Clock, X, Filter, ChevronDown
+  Plus, X, Filter, ChevronDown
 } from 'lucide-react';
-import { useSearchParams, useRouter } from 'next/navigation';
-import { useDiscoverAnime } from '@/hooks/queries/useAnime';
+import { useRouter } from 'next/navigation';
+import { useQueryClient } from "@tanstack/react-query";
+import { useDiscoverAnime, animeKeys } from '@/hooks/queries/useAnime';
 import { useSaveToCollection } from '@/hooks/queries/useUser';
+import { useMounted } from '@/hooks/useIsomorphicLayoutEffect';
 import { AuthContext } from '../AuthContext';
-import { Button, Input, Card, SkeletonHUD, DataPacket } from '../../components/UI';
+import { Button, SkeletonHUD, DataPacket } from '../../components/UI';
 import { seasonalGridVariants, scrollRevealVariants } from '@/animations/motions';
 import { AnimeStatus, AnimeFormat } from '@/types/seasonal';
 import { AnimeResult } from '@/types/anime';
@@ -36,24 +38,26 @@ function DiscoverContent(): JSX.Element {
   const auth = useContext(AuthContext);
   const user = auth?.user;
   const router = useRouter();
-  const searchParams = useSearchParams();
   
-  const [mounted, setMounted] = useState<boolean>(false);
-  const [query, setQuery] = useState<string>(searchParams.get('q') || '');
-  const [mode, setMode] = useState<'top' | 'search' | 'foryou' | 'score'>(searchParams.get('q') ? 'search' : 'top');
+  const mounted = useMounted();
+  const [query, setQuery] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('q') || '';
+  });
+  const [mode, setMode] = useState<'top' | 'search' | 'foryou' | 'score'>(() => {
+    if (typeof window === 'undefined') return 'top';
+    return new URLSearchParams(window.location.search).get('q') ? 'search' : 'top';
+  });
   const [genre, setGenre] = useState<string>('');
   const [page, setPage] = useState<number>(1);
   const [showGenreMenu, setShowGenreMenu] = useState<boolean>(false);
   const [activeQuickId, setActiveQuickId] = useState<number | null>(null);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const { data: animeData, isPending: loading, isError, error } = useDiscoverAnime(mode, query, genre, page, user);
+  const { data: animeData, isPending: loading } = useDiscoverAnime(mode, query, genre, page, user);
   const results = animeData?.data || [];
 
   const { mutate: saveToCollection } = useSaveToCollection();
+  const queryClient = useQueryClient();
 
   const handleQuickSave = (anime: AnimeResult, status: string) => {
     if (!user) return;
@@ -68,17 +72,14 @@ function DiscoverContent(): JSX.Element {
       genres: '',
       idMal: anime.mal_id
     }, {
-      onSuccess: () => setActiveQuickId(null)
+      onSuccess: () => {
+        setActiveQuickId(null);
+        // Invalidate all discover list queries so FOR YOU results
+        // reflect the updated collection on the next fetch
+        queryClient.invalidateQueries({ queryKey: animeKeys.lists() });
+      }
     });
   };
-
-  useEffect(() => {
-    const q = searchParams.get('q');
-    if (q) {
-      setQuery(q);
-      setMode('search');
-    }
-  }, [searchParams]);
 
   if (!mounted) return <div className={styles.skeletonCard} />;
 
@@ -92,7 +93,7 @@ function DiscoverContent(): JSX.Element {
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h1 className={styles.title}>
-            RONINHUB // NEURAL DISCOVERY // GLOBAL SECTOR ACTIVE
+            ANIHUB // NEURAL DISCOVERY // GLOBAL SECTOR ACTIVE
           </h1>
           <div style={{ fontSize: '10px', color: 'var(--spec-val-color)', display: 'flex', alignItems: 'center', gap: '12px', fontFamily: 'var(--font-mono)' }}>
             <span style={{ opacity: 0.6 }}>NODES_LOADED // {results.length.toString().padStart(3, '0')}</span>
@@ -221,9 +222,5 @@ function DiscoverContent(): JSX.Element {
 }
 
 export default function DiscoverPage(): JSX.Element {
-  return (
-    <Suspense fallback={<div className={styles.loadingState}>INITIALIZING NEURAL DISCOVERY...</div>}>
-      <DiscoverContent />
-    </Suspense>
-  );
+  return <DiscoverContent />;
 }

@@ -47,24 +47,24 @@ export function useUserStats(username: string | null | undefined) {
 export function useSaveToCollection() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: any) => {
+    mutationFn: async (data: Record<string, unknown> & { username: string }) => {
       const response = await api.post("/collection", data);
       return response.data;
     },
     onMutate: async (variables) => {
       await queryClient.cancelQueries({ queryKey: userKeys.all() });
-      const previousData = queryClient.getQueryData(userKeys.collection(variables.username, "All"));
+      const previousData = queryClient.getQueryData<CollectionEntry[]>(userKeys.collection(variables.username, "All"));
       
       // We don't have the full anime object to insert optimistically, but we could mock it.
       // For simplicity, we just rollback on error.
       return { previousData };
     },
-    onError: (err, variables, context) => {
+    onError: (_err, variables, context) => {
       if (context?.previousData) {
         queryClient.setQueryData(userKeys.collection(variables.username, "All"), context.previousData);
       }
     },
-    onSettled: (_, __, variables) => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: userKeys.all() });
       queryClient.invalidateQueries({ queryKey: ["backlog"] });
     },
@@ -74,18 +74,18 @@ export function useSaveToCollection() {
 export function useUpdateProgress() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: any) => {
+    mutationFn: async (data: { username: string; anime_id: number; episode_progress: number; seasons_json?: string }) => {
       const response = await api.post("/collection/progress", data);
       return response.data;
     },
     onMutate: async (variables) => {
       await queryClient.cancelQueries({ queryKey: userKeys.all() });
-      const previousDataAll = queryClient.getQueryData(userKeys.collection(variables.username, "All"));
+      const previousDataAll = queryClient.getQueryData<CollectionEntry[]>(userKeys.collection(variables.username, "All"));
       
       // Optimistically update
-      const updateData = (oldData: any) => {
+      const updateData = (oldData: CollectionEntry[] | undefined) => {
         if (!oldData) return oldData;
-        return oldData.map((item: any) =>
+        return oldData.map((item: CollectionEntry) =>
           item.anime_id === variables.anime_id
             ? { ...item, progress: variables.episode_progress }
             : item
@@ -97,12 +97,12 @@ export function useUpdateProgress() {
       
       return { previousDataAll };
     },
-    onError: (err, variables, context) => {
+    onError: (_err, variables, context) => {
       if (context?.previousDataAll) {
         queryClient.setQueryData(userKeys.collection(variables.username, "All"), context.previousDataAll);
       }
     },
-    onSettled: (_, __, variables) => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: userKeys.all() });
       queryClient.invalidateQueries({ queryKey: ["backlog"] });
     },
@@ -112,17 +112,17 @@ export function useUpdateProgress() {
 export function useUpdateScore() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: any) => {
+    mutationFn: async (data: { username: string; anime_id: number; score: number }) => {
       const response = await api.post("/collection/score", data);
       return response.data;
     },
     onMutate: async (variables) => {
       await queryClient.cancelQueries({ queryKey: userKeys.all() });
-      const previousDataAll = queryClient.getQueryData(userKeys.collection(variables.username, "All"));
+      const previousDataAll = queryClient.getQueryData<CollectionEntry[]>(userKeys.collection(variables.username, "All"));
       
-      const updateData = (oldData: any) => {
+      const updateData = (oldData: CollectionEntry[] | undefined) => {
         if (!oldData) return oldData;
-        return oldData.map((item: any) =>
+        return oldData.map((item: CollectionEntry) =>
           item.anime_id === variables.anime_id
             ? { ...item, score: variables.score }
             : item
@@ -133,12 +133,12 @@ export function useUpdateScore() {
       
       return { previousDataAll };
     },
-    onError: (err, variables, context) => {
+    onError: (_err, variables, context) => {
       if (context?.previousDataAll) {
         queryClient.setQueryData(userKeys.collection(variables.username, "All"), context.previousDataAll);
       }
     },
-    onSettled: (_, __, variables) => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: userKeys.all() });
       queryClient.invalidateQueries({ queryKey: ["backlog"] });
     },
@@ -153,23 +153,23 @@ export function useDeleteFromCollection() {
     },
     onMutate: async (variables) => {
       await queryClient.cancelQueries({ queryKey: userKeys.all() });
-      const previousDataAll = queryClient.getQueryData(userKeys.collection(variables.username, "All"));
+      const previousDataAll = queryClient.getQueryData<CollectionEntry[]>(userKeys.collection(variables.username, "All"));
       
-      const updateData = (oldData: any) => {
+      const updateData = (oldData: CollectionEntry[] | undefined) => {
         if (!oldData) return oldData;
-        return oldData.filter((item: any) => item.anime_id !== variables.animeId);
+        return oldData.filter((item: CollectionEntry) => item.anime_id !== variables.animeId);
       };
       
       queryClient.setQueryData(userKeys.collection(variables.username, "All"), updateData);
       
       return { previousDataAll };
     },
-    onError: (err, variables, context) => {
+    onError: (_err, variables, context) => {
       if (context?.previousDataAll) {
         queryClient.setQueryData(userKeys.collection(variables.username, "All"), context.previousDataAll);
       }
     },
-    onSettled: (_, __, variables) => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: userKeys.all() });
       queryClient.invalidateQueries({ queryKey: ["backlog"] });
     },
@@ -178,8 +178,8 @@ export function useDeleteFromCollection() {
 
 export function useLogin() {
   return useMutation({
-    mutationFn: async (credentials: any) => {
-      const { data } = await api.post("/auth/login", credentials);
+    mutationFn: async (credentials: Record<string, unknown>) => {
+      const { data } = await api.post<{ username: string }>("/auth/login", credentials);
       return data;
     },
   });
@@ -187,7 +187,7 @@ export function useLogin() {
 
 export function useRegister() {
   return useMutation({
-    mutationFn: async (credentials: any) => {
+    mutationFn: async (credentials: Record<string, unknown>) => {
       const { data } = await api.post("/auth/register", credentials);
       return data;
     },

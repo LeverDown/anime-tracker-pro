@@ -14,7 +14,7 @@ export function HUDFooter({ section = 'BACKLOG', count = 0 }: HUDFooterProps) {
         {section}_SESSION // ACTIVE {count > 0 ? `— ${count} NODES LOADED` : ''}
       </div>
       <div className={styles.footerRight}>
-        RONINHUB v2.4.1 // SYS: NOMINAL <span className={styles.blinkCursor}>▋</span>
+        ANIHUB v2.4.1 // SYS: NOMINAL <span className={styles.blinkCursor}>▋</span>
       </div>
     </footer>
   );

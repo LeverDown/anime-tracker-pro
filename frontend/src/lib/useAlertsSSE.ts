@@ -9,63 +9,81 @@ export interface AlertEventData {
   cover_image: string;
 }
 
-export interface SeasonalEventData {
-  season: string;
-  year: number;
-  count: number;
-}
+const BASE_RETRY_MS = 5_000;
+const MAX_RETRY_MS  = 300_000; // 5 minutes
 
-export const useAlertsSSE = (enabled: boolean) => {
+export const useAlertsSSE = (enabled: boolean, onAlert?: (alert: AlertEventData) => void) => {
   const eventSourceRef = useRef<EventSource | null>(null);
+  const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryDelayRef   = useRef<number>(BASE_RETRY_MS);
   const [lastAlert, setLastAlert] = useState<AlertEventData | null>(null);
-  const [lastSeasonal, setLastSeasonal] = useState<SeasonalEventData | null>(null);
+  const connectRef      = useRef<() => void>(() => {});
+  const onAlertRef      = useRef(onAlert);
+
+  useEffect(() => {
+    onAlertRef.current = onAlert;
+  }, [onAlert]);
+
+  const cleanup = useCallback(() => {
+    if (retryTimeoutRef.current) {
+      clearTimeout(retryTimeoutRef.current);
+      retryTimeoutRef.current = null;
+    }
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+  }, []);
 
   const connect = useCallback(() => {
     if (!enabled || typeof window === 'undefined') return;
 
-    // We pass withCredentials so cookies are sent if needed
+    cleanup();
+
     const url = `${BACKEND_URL}/api/events/alerts`;
-    const es = new EventSource(url, { withCredentials: true });
-    
+    const es  = new EventSource(url, { withCredentials: true });
+
     es.addEventListener('airing_alert', (e: MessageEvent) => {
       try {
         const data = JSON.parse(e.data);
         setLastAlert(data);
+        onAlertRef.current?.(data);
+        // Reset backoff on successful message
+        retryDelayRef.current = BASE_RETRY_MS;
       } catch (err) {
-        console.error('Failed to parse airing_alert event', err);
+        console.error('[SSE] Failed to parse airing_alert event', err);
       }
     });
 
-    es.addEventListener('seasonal_preview', (e: MessageEvent) => {
-      try {
-        const data = JSON.parse(e.data);
-        setLastSeasonal(data);
-      } catch (err) {
-        console.error('Failed to parse seasonal_preview event', err);
-      }
-    });
+    es.onopen = () => {
+      retryDelayRef.current = BASE_RETRY_MS;
+    };
 
-    es.onerror = (err) => {
-      console.error('SSE connection error:', err);
+    es.onerror = () => {
       es.close();
-      // Reconnect after 10s
-      setTimeout(() => {
-        if (enabled) connect();
-      }, 10000);
+      eventSourceRef.current = null;
+      if (!enabled) return;
+      // Exponential backoff with jitter
+      const jitter   = Math.random() * 1000;
+      const nextDelay = Math.min(retryDelayRef.current * 2, MAX_RETRY_MS) + jitter;
+      retryDelayRef.current = nextDelay;
+      console.warn(`[SSE] Connection lost — reconnecting in ${Math.round(nextDelay / 1000)}s`);
+      retryTimeoutRef.current = setTimeout(() => {
+        connectRef.current();
+      }, nextDelay);
     };
 
     eventSourceRef.current = es;
-  }, [enabled]);
+  }, [enabled, cleanup]);
+
+  useEffect(() => {
+    connectRef.current = connect;
+  }, [connect]);
 
   useEffect(() => {
     connect();
-    return () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
-    };
-  }, [connect]);
+    return cleanup;
+  }, [connect, cleanup]);
 
-  return { lastAlert, lastSeasonal };
+  return { lastAlert };
 };

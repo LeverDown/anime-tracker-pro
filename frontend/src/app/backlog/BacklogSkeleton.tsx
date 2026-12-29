@@ -31,7 +31,7 @@ export function BacklogSkeleton() {
               ))}
             </div>
 
-            <div className={styles.backlogDump}>
+            <div className={styles.backlogList}>
               {[...Array(8)].map((_, i) => (
                 <div key={i} className={styles.pqRow} style={{ borderBottom: '1px solid var(--border)' }}>
                   <div className={styles.skeletonCell} style={{ width: '40px', height: '56px', margin: '10px' }} />

@@ -1,10 +1,10 @@
 "use client";
 import './globals.css';
 import { Inter } from 'next/font/google';
-import { useEffect, useContext, useCallback, JSX, useState, useRef } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useContext, useCallback, JSX, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { AuthProvider, AuthContext } from './AuthContext';
-import api, { BACKEND_URL } from '../api/client';
+import { BACKEND_URL } from '../api/client';
 import { Navbar } from '../components/Navbar';
 import { PageTransition } from '../components/UI/PageTransition';
 import { hexToHSL } from '@/utils/color';
@@ -66,7 +66,7 @@ function ThemeManager({ children }: { children: React.ReactNode }): JSX.Element 
             const pr = await getUserProfile(user);
             if (pr.theme_color) applyTheme(pr.theme_color, pr.atmosphere_url || '');
           }
-        } catch (err) {
+        } catch {
           // Fallback to Profile if Theme Selection fails
           try {
             const pr = await getUserProfile(user);
@@ -87,48 +87,25 @@ function ThemeManager({ children }: { children: React.ReactNode }): JSX.Element 
   return <>{children}</>;
 }
 
-import { IntelProvider, IntelContext } from '@/context/IntelContext';
-import { IntelAlert } from '@/components/UI/IntelAlert';
-import { SeasonalIntelModal } from '@/components/UI/SeasonalIntelModal';
-import { AnimatePresence } from 'framer-motion';
+import { IntelProvider } from '@/context/IntelContext';
 
-const IntelHUD = () => {
-  const intel = useContext(IntelContext);
-  if (!intel) return null;
-  return (
-    <>
-      <IntelAlert episodes={intel.upcomingEpisodes} onDismiss={intel.dismissAlert} />
-      <AnimatePresence>
-        {intel.seasonalIntel && (
-          <SeasonalIntelModal 
-            key="seasonal-modal"
-            intel={intel.seasonalIntel} 
-            onClose={intel.dismissIntel} 
-          />
-        )}
-      </AnimatePresence>
-    </>
-  );
-};
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const isAuthPage = pathname === '/';
-  const prevPathname = useRef(pathname);
-  const direction = useRef<1 | -1>(1);
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  const [direction, setDirection] = useState<1 | -1>(1);
 
-  // Track navigation direction
-  useEffect(() => {
+  if (pathname !== prevPathname) {
     const routeOrder = ['/', '/discover', '/top', '/seasonal', '/schedule', '/community', '/collection', '/backlog', '/stats', '/settings'];
     const currentIdx = routeOrder.indexOf(pathname);
-    const prevIdx = routeOrder.indexOf(prevPathname.current);
+    const prevIdx = routeOrder.indexOf(prevPathname);
 
     if (currentIdx !== -1 && prevIdx !== -1 && currentIdx !== prevIdx) {
-      direction.current = currentIdx > prevIdx ? 1 : -1;
+      setDirection(currentIdx > prevIdx ? 1 : -1);
     }
-    prevPathname.current = pathname;
-  }, [pathname]);
+    setPrevPathname(pathname);
+  }
 
   return (
     <html lang="en" suppressHydrationWarning>
@@ -136,27 +113,26 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AuthProvider>
           <QueryProvider>
             <ThemeManager>
-              <IntelProvider>
-                <div style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: '100vh' }}>
-                  {!isAuthPage && <Navbar />}
-                  <main style={{
-                    marginTop: isAuthPage ? 0 : '52px',
-                    padding: isAuthPage ? 0 : '12px 18px',
-                    flex: 1,
-                    minWidth: 0,
-                    position: 'relative'
-                  }}>
-                    <PageTransition
-                      transitionKey={pathname}
-                      variant={isAuthPage ? 'fade' : 'slide'}
-                      direction={direction.current}
-                    >
-                      {children}
-                    </PageTransition>
-                  </main>
-                </div>
-                <IntelHUD />
-              </IntelProvider>
+                <IntelProvider>
+                  <div style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: '100vh' }}>
+                    {!isAuthPage && <Navbar />}
+                    <main style={{
+                      marginTop: isAuthPage ? 0 : '52px',
+                      padding: isAuthPage ? 0 : '12px 18px',
+                      flex: 1,
+                      minWidth: 0,
+                      position: 'relative'
+                    }}>
+                      <PageTransition
+                        transitionKey={pathname}
+                        variant={isAuthPage ? 'fade' : 'slide'}
+                        direction={direction}
+                      >
+                        {children}
+                      </PageTransition>
+                    </main>
+                  </div>
+                </IntelProvider>
             </ThemeManager>
           </QueryProvider>
         </AuthProvider>

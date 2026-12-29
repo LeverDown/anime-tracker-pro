@@ -50,7 +50,7 @@ const UplinkGroup: React.FC<UplinkGroupProps> = ({ links }) => {
               style={{
                 '--platform-glow': brandColor,
                 '--platform-hsl': hexToHSLString(brandColor)
-              } as any}
+              } as React.CSSProperties}
             >
               <div className={styles.iconBox}>
                 <Play size={12} fill="currentColor" />

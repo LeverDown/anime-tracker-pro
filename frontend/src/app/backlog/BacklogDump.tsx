@@ -12,8 +12,8 @@ interface BacklogDumpProps {
   activeGenres: string[];
   onGenreToggle: (genre: string) => void;
   allGenres: string[];
-  onStart: (id: number) => void;
-  onIntel: (id: number) => void;
+  onStart: (id: string | number) => void;
+  onIntel: (id: string | number) => void;
 }
 
 export const BacklogDump: React.FC<BacklogDumpProps> = ({
@@ -43,7 +43,9 @@ export const BacklogDump: React.FC<BacklogDumpProps> = ({
         <span className={styles.barLabel}>SORT //</span>
         {(['PRIORITY', 'EPS_ASC', 'EPS_DESC', 'ALPHABETICAL'] as SortMode[]).map(mode => (
           <button 
+            type="button"
             key={mode}
+            aria-pressed={sortMode === mode}
             className={`${styles.chip} ${sortMode === mode ? styles.chipActive : ''}`}
             onClick={() => onSortChange(mode)}
           >
@@ -55,6 +57,8 @@ export const BacklogDump: React.FC<BacklogDumpProps> = ({
 
         <span className={styles.barLabel}>FILTER //</span>
         <button 
+          type="button"
+          aria-pressed={activeGenres.includes('ALL')}
           className={`${styles.chip} ${activeGenres.includes('ALL') ? styles.chipActive : ''}`}
           onClick={() => onGenreToggle('ALL')}
         >
@@ -62,7 +66,9 @@ export const BacklogDump: React.FC<BacklogDumpProps> = ({
         </button>
         {allGenres.map(g => (
           <button 
+            type="button"
             key={g}
+            aria-pressed={activeGenres.includes(g)}
             className={`${styles.chip} ${activeGenres.includes(g) ? styles.chipActive : ''}`}
             onClick={() => onGenreToggle(g)}
           >
@@ -98,7 +104,15 @@ export const BacklogDump: React.FC<BacklogDumpProps> = ({
               >
                 <div className={styles.colNum}>{String(index + 1).padStart(3, '0')}</div>
                 <div className={styles.colThumb}>
-                  <img src={entry.coverImage || '/placeholder.png'} className={styles.colThumb} alt={entry.title} />
+                  <img
+                    src={entry.coverImage || '/placeholder.svg'}
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = '/placeholder.svg';
+                    }}
+                    className={styles.coverImg}
+                    alt={entry.title}
+                  />
                 </div>
                 <div className={styles.colInfo}>
                   <div className={styles.rowTitle}>{entry.title}</div>
@@ -109,16 +123,37 @@ export const BacklogDump: React.FC<BacklogDumpProps> = ({
                       <span key={g} className={styles.genreTag}>{g}</span>
                     ))}
                   </div>
-                  <div className={styles.progressBar}>
+                  <div
+                    className={styles.progressBar}
+                    role="progressbar"
+                    aria-valuenow={entry.watchedEpisodes}
+                    aria-valuemin={0}
+                    aria-valuemax={entry.episodes || 1}
+                    aria-label={`Watched episodes for ${entry.title}`}
+                  >
                     <div 
                       className={styles.progressFill} 
-                      style={{ width: `${(entry.watchedEpisodes / (entry.episodes || 1)) * 100}%` }} 
+                      style={{ width: `${Math.min(100, Math.max(0, (entry.watchedEpisodes / (entry.episodes || 1)) * 100))}%` }} 
                     />
                   </div>
                 </div>
                 <div className={styles.colActions}>
-                  <button className={styles.btnStart} onClick={() => onStart(entry.id)}>START //</button>
-                  <button className={styles.btnIntel} onClick={() => onIntel(entry.id)}>INTEL //</button>
+                  <button
+                    type="button"
+                    className={styles.btnStart}
+                    onClick={() => onStart(entry.id)}
+                    aria-label={`Start watching ${entry.title}`}
+                  >
+                    START //
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.btnIntel}
+                    onClick={() => onIntel(entry.malId || entry.id)}
+                    aria-label={`View details for ${entry.title}`}
+                  >
+                    INTEL //
+                  </button>
                 </div>
               </motion.div>
             ))

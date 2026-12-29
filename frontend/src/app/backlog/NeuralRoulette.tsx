@@ -33,8 +33,17 @@ export const NeuralRoulette: React.FC<NeuralRouletteProps> = ({
   const reduced = useReducedMotion();
   const dur = (n: number) => reduced ? 0 : n;
 
-  const minEps = pool.length > 0 ? Math.min(...pool.map(e => e.episodes)) : 0;
-  const maxEps = pool.length > 0 ? Math.max(...pool.map(e => e.episodes)) : 0;
+  let minEps = 0;
+  let maxEps = 0;
+  if (pool.length > 0) {
+    minEps = Infinity;
+    maxEps = -Infinity;
+    for (const entry of pool) {
+      const eps = entry.episodes ?? 0;
+      if (eps < minEps) minEps = eps;
+      if (eps > maxEps) maxEps = eps;
+    }
+  }
 
   return (
     <div className={styles.sectorShell}>
@@ -51,18 +60,24 @@ export const NeuralRoulette: React.FC<NeuralRouletteProps> = ({
       <div className={styles.rouletteBody}>
         <div className={styles.genreFilter}>
           <div className={styles.barLabel} style={{ marginBottom: '8px' }}>FILTER_PROTOCOL // GENRE_SCAN</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+          <div role="group" aria-label="Roulette genre filter" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
             <button
+              type="button"
+              aria-pressed={activeGenres.includes('ALL')}
               className={`${styles.chip} ${activeGenres.includes('ALL') ? styles.chipActive : ''}`}
               onClick={() => onGenreToggle('ALL')}
+              disabled={isSpinning}
             >
               ALL
             </button>
-            {allGenres.slice(0, 8).map(g => (
+            {allGenres.map(g => (
               <button
+                type="button"
                 key={g}
+                aria-pressed={activeGenres.includes(g)}
                 className={`${styles.chip} ${activeGenres.includes(g) ? styles.chipActive : ''}`}
                 onClick={() => onGenreToggle(g)}
+                disabled={isSpinning}
               >
                 {g}
               </button>
@@ -86,7 +101,7 @@ export const NeuralRoulette: React.FC<NeuralRouletteProps> = ({
           </div>
         </div>
 
-        <div className={styles.rouletteArena}>
+        <div className={styles.rouletteArena} aria-live="polite" aria-atomic="true">
           <AnimatePresence mode="wait">
             {!isSpinning && !result && (
               <motion.div 
@@ -108,8 +123,9 @@ export const NeuralRoulette: React.FC<NeuralRouletteProps> = ({
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 1.2 }}
                 className={styles.diceElement}
+                aria-label="Spinning roulette"
               >
-                {diceFace}
+                <span aria-hidden="true">{diceFace}</span>
               </motion.div>
             )}
 
@@ -123,7 +139,15 @@ export const NeuralRoulette: React.FC<NeuralRouletteProps> = ({
                 className={styles.resultContainer}
               >
                 <div className={styles.resultCover}>
-                  <img src={result.coverImage || '/placeholder.png'} className={styles.resultCover} alt={result.title} />
+                  <img
+                    src={result.coverImage || '/placeholder.svg'}
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = '/placeholder.svg';
+                    }}
+                    className={styles.coverImg}
+                    alt={result.title}
+                  />
                 </div>
                 <div className={styles.resultInfo}>
                   <div className={styles.selectedBadge}>SELECTED_NODE //</div>
@@ -132,8 +156,8 @@ export const NeuralRoulette: React.FC<NeuralRouletteProps> = ({
                     {result.episodes} DATA_UNITS // EPISODES · {result.genres.join(', ')}
                   </div>
                   <div className={styles.resultActions}>
-                    <button className={styles.btnStart} onClick={onInitializeUplink}>INITIALIZE_UPLINK //</button>
-                    <button className={styles.btnIntel} onClick={onRespin}>RESPIN //</button>
+                    <button type="button" className={styles.btnStart} onClick={onInitializeUplink}>INITIALIZE_UPLINK //</button>
+                    <button type="button" className={styles.btnIntel} onClick={onRespin}>RESPIN //</button>
                   </div>
                 </div>
               </motion.div>
@@ -142,9 +166,11 @@ export const NeuralRoulette: React.FC<NeuralRouletteProps> = ({
         </div>
 
         <button 
+          type="button"
           className={`${styles.spinBtn} ${isSpinning ? styles.spinBtnDisabled : ''}`}
           onClick={onSpin}
           disabled={isSpinning || pool.length === 0}
+          aria-busy={isSpinning}
         >
           {isSpinning ? 'EXECUTING_SPIN //' : '⚄  EXECUTE_ROULETTE_SPIN //'}
         </button>

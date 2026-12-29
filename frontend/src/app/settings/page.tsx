@@ -279,7 +279,7 @@ export default function SettingsPage() {
           CONFIG_SESSION // ACTIVE — {state.dirtyCount} UNSAVED PARAMETERS
         </div>
         <div>
-          RONINHUB v2.4.1 // BUILD_A1F2C9 // SYS: NOMINAL <span className={styles.cursor}>▋</span>
+          ANIHUB v2.4.1 // BUILD_A1F2C9 // SYS: NOMINAL <span className={styles.cursor}>▋</span>
         </div>
       </footer>
     </div>

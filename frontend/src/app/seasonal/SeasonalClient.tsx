@@ -1,14 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence, useInView } from 'framer-motion';
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { ChronosSlider } from '@/components/UI/TemporalSector/ChronosSlider';
 import { DataPacket } from '@/components/UI/DataPacket/DataPacket';
 import { FilterBar, useSeasonalFilters } from '@/components/UI/FilterBar/FilterBar';
 import { SeasonalAnimeEntry, Season } from '@/types/seasonal';
 import { useSeasonalAnime } from '@/hooks/queries/useAnime';
-import styles from './seasonal.module.css';
-import { seasonalGridVariants, scrollRevealVariants, RDS_VIEWPORT_OPTIONS } from '@/animations/motions';
+import { seasonalGridVariants, scrollRevealVariants } from '@/animations/motions';
 import { SkeletonHUD } from '../../components/UI';
 
 interface SeasonalClientProps {
@@ -26,7 +25,7 @@ export const SeasonalClient: React.FC<SeasonalClientProps> = ({
   const [activeYear, setActiveYear] = useState<number>(initialYear);
   const [direction, setDirection] = useState<1 | -1>(1);
 
-  const { genre, sortBy, viewMode } = useSeasonalFilters();
+  const { genre, sortBy, viewMode, search } = useSeasonalFilters();
 
   const { data: seasonalData, isPending: loading } = useSeasonalAnime(activeYear, activeSeason, 1);
   
@@ -50,21 +49,27 @@ export const SeasonalClient: React.FC<SeasonalClientProps> = ({
   };
 
   // Filter and Sort logic
-  const filteredData = data.filter((item: any) => {
+  const filteredData = data.filter((item: SeasonalAnimeEntry) => {
     const genres = item.genres || [];
-    if (genre !== 'ALL' && !genres.map((g: any) => (typeof g === 'string' ? g : g.name).toUpperCase()).includes(genre)) return false;
+    if (genre !== 'ALL' && !genres.map(g => g.toUpperCase()).includes(genre)) return false;
+    if (search) {
+      const q       = search.toLowerCase();
+      const romaji  = (item.title?.romaji  || '').toLowerCase();
+      const english = (item.title?.english || '').toLowerCase();
+      if (!romaji.includes(q) && !english.includes(q)) return false;
+    }
     return true;
-  }).sort((a: any, b: any) => {
-    const aScore = a.averageScore ?? a.average_score ?? 0;
-    const bScore = b.averageScore ?? b.average_score ?? 0;
+  }).sort((a: SeasonalAnimeEntry, b: SeasonalAnimeEntry) => {
+    const aScore = a.averageScore ?? 0;
+    const bScore = b.averageScore ?? 0;
     const aPop = a.popularity ?? 0;
     const bPop = b.popularity ?? 0;
     
     if (sortBy === 'SCORE') return bScore - aScore;
     if (sortBy === 'POPULARITY') return bPop - aPop;
     if (sortBy === 'AIRTIME') {
-      const aTime = a.nextAiringEpisode?.airingAt || a.airing_at || Infinity;
-      const bTime = b.nextAiringEpisode?.airingAt || b.airing_at || Infinity;
+      const aTime = a.nextAiringEpisode?.airingAt || Infinity;
+      const bTime = b.nextAiringEpisode?.airingAt || Infinity;
       return aTime - bTime;
     }
     return 0;
@@ -95,7 +100,7 @@ export const SeasonalClient: React.FC<SeasonalClientProps> = ({
           transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
           style={{ fontSize: '12px', letterSpacing: '0.1em', color: 'var(--spec-title-color)', fontWeight: 900 }}
         >
-          RONINHUB // SEASONAL INTEL // TEMPORAL SECTOR ACTIVE
+          ANIHUB // SEASONAL INTEL // TEMPORAL SECTOR ACTIVE
         </motion.div>
         <div style={{ fontSize: '12px', color: 'var(--spec-val-color)', display: 'flex', alignItems: 'center', fontWeight: 900 }}>
           SYS: <span style={{ color: 'var(--spec-val-color)', marginLeft: '4px', fontWeight: 900 }}>NOMINAL</span>
@@ -149,21 +154,21 @@ export const SeasonalClient: React.FC<SeasonalClientProps> = ({
             <SkeletonHUD />
           ) : (
             <motion.div
-              key={`${activeSeason}-${activeYear}-${genre}-${sortBy}`}
+              key={`${activeSeason}-${activeYear}-${genre}-${sortBy}-${search}`}
               initial="hidden"
               animate="visible"
               variants={seasonalGridVariants}
               style={{
                 display: 'grid',
-                gridTemplateColumns: viewMode === 'LIST' ? '1fr' : 'repeat(6, 1fr)',
+                gridTemplateColumns: viewMode === 'LIST' ? '1fr' : 'repeat(auto-fill, minmax(200px, 1fr))',
                 gap: '1px',
                 background: 'var(--glow-grid-gap)',
                 minHeight: '100%'
               }}
             >
-              {filteredData.map((item: any, idx: number) => (
+              {filteredData.map((item: SeasonalAnimeEntry, idx: number) => (
                 <DataPacket
-                  key={item.id_mal || item.id}
+                  key={item.id}
                   {...item}
                   index={idx}
                   horizontal={viewMode === 'LIST'}
@@ -194,7 +199,7 @@ export const SeasonalClient: React.FC<SeasonalClientProps> = ({
           fontFamily: 'var(--font-mono)',
           letterSpacing: '0.08em'
         }}>
-          PACKETS LOADED: {filteredData.length} / {data.length} — SECTOR: {activeSeason}_{activeYear}
+          {filteredData.length} / {data.length} TITLES — {activeSeason} {activeYear}
         </div>
         <div style={{
           color: 'var(--hud-footer-right)',
@@ -202,7 +207,7 @@ export const SeasonalClient: React.FC<SeasonalClientProps> = ({
           fontFamily: 'var(--font-mono)',
           letterSpacing: '0.08em'
         }}>
-          {data[0]?.source_provider === 'jikan' ? 'Jikan REST' : 'AniList GQL'} // HYBRID CACHE ACTIVE
+          {data[0]?.source_provider === 'jikan' ? 'SOURCE: JIKAN' : 'SOURCE: ANILIST'} {'// CACHE ACTIVE'}
         </div>
       </footer>
     </div>

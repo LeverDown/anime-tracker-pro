@@ -19,14 +19,19 @@ export const Particles: React.FC<ParticlesProps> = ({
   className = ''
 }) => {
   const particles = useMemo(() => {
+    const pseudoRandom = (seed: number) => {
+      const x = Math.sin(seed + 1) * 10000;
+      return x - Math.floor(x);
+    };
+
     return Array.from({ length: count }, (_, i) => ({
       id: i,
-      size: Math.random() * (maxSize - minSize) + minSize,
-      left: Math.random() * 100,
-      top: Math.random() * 100,
-      duration: Math.random() * 20 + 10,
-      delay: Math.random() * 20,
-      opacity: Math.random() * 0.3 + 0.1,
+      size: pseudoRandom(i * 6 + 0) * (maxSize - minSize) + minSize,
+      left: pseudoRandom(i * 6 + 1) * 100,
+      top: pseudoRandom(i * 6 + 2) * 100,
+      duration: pseudoRandom(i * 6 + 3) * 20 + 10,
+      delay: pseudoRandom(i * 6 + 4) * 20,
+      opacity: pseudoRandom(i * 6 + 5) * 0.3 + 0.1,
     }));
   }, [count, minSize, maxSize]);
 

@@ -14,7 +14,7 @@ export type SortMode =
   | 'ALPHABETICAL';
 
 export interface BacklogEntry {
-  id: number;
+  id: string | number;
   malId: number;
   title: string;
   episodes: number;

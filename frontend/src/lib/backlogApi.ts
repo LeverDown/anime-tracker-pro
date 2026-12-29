@@ -1,20 +1,33 @@
 import apiClient from '@/lib/axios';
-import type { BacklogEntry, AnimeStatus, UserPreferences } from '@/types/backlog';
+import type { BacklogEntry, AnimeStatus, UserPreferences, AnimeFormat } from '@/types/backlog';
+
+interface RawBacklogItem {
+  id: string | number;
+  mal_id: number;
+  title: string;
+  episodes?: number;
+  watched_episodes?: number;
+  format?: AnimeFormat;
+  genres?: string[];
+  cover_image?: string | null;
+  score?: number | null;
+  rank?: number;
+}
 
 export async function fetchBacklogList(
   status: AnimeStatus = 'PLAN_TO_WATCH'
 ): Promise<BacklogEntry[]> {
-  const { data } = await apiClient.get('/anime/list', {
+  const { data } = await apiClient.get<RawBacklogItem[]>('/anime/list', {
     params: { status },
   });
   // Map snake_case API response to camelCase TypeScript types
-  return data.map((item: any): BacklogEntry => ({
+  return data.map((item: RawBacklogItem): BacklogEntry => ({
     id:               item.id,
     malId:            item.mal_id,
     title:            item.title,
     episodes:         item.episodes ?? 0,
     watchedEpisodes:  item.watched_episodes ?? 0,
-    format:           item.format ?? 'TV',
+    format:           (item.format as AnimeFormat) || 'TV',
     genres:           item.genres ?? [],
     coverImage:       item.cover_image ?? null,
     score:            item.score ?? null,
@@ -23,7 +36,7 @@ export async function fetchBacklogList(
 }
 
 export async function updateAnimeStatus(
-  id: number,
+  id: string | number,
   status: AnimeStatus
 ): Promise<BacklogEntry> {
   const { data } = await apiClient.patch(`/anime/${id}/status`, { status });
@@ -35,7 +48,7 @@ export async function updateAnimeStatus(
     title:            data.title,
     episodes:         data.episodes ?? 0,
     watchedEpisodes:  data.watched_episodes ?? 0,
-    format:           data.format ?? 'TV',
+    format:           (data.format as AnimeFormat) || 'TV',
     genres:           data.genres ?? [],
     coverImage:       data.cover_image ?? null,
     score:            data.score ?? null,

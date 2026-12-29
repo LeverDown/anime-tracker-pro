@@ -18,7 +18,7 @@ export const NotificationConfig: React.FC<NotificationConfigProps> = ({ prefs, o
       borderBottom: '1px solid rgba(255,45,85,0.08)'
     }}>
       <div style={{ flex: 1 }}>
-        <div style={{ fontSize: '11px', fontWeight: 600, letterSpacing: '0.06em', color: 'var(--s-text-hi)' }}>{label} //</div>
+        <div style={{ fontSize: '11px', fontWeight: 600, letterSpacing: '0.06em', color: 'var(--s-text-hi)' }}>{label} {'//'}</div>
         <div style={{ fontSize: '10px', color: 'var(--s-text-md)', marginTop: '2px', fontWeight: 400 }}>{desc}</div>
       </div>
       <HUDToggle value={prefs[key] as boolean} onChange={(v) => onChange({ ...prefs, [key]: v })} />

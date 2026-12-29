@@ -1,5 +1,7 @@
 import os
 import requests
+import httpx
+import asyncio
 import logging
 from datetime import datetime, timedelta
 
@@ -41,7 +43,7 @@ JIKAN_GENRE_MAP = {
     "Psychological": "40", "Thriller": "41", "Seinen": "42", "Josei": "43"
 }
 
-def fetch_anilist(query=None, mode="search", genres=None, page=1, perPage=50):
+async def fetch_anilist(query=None, mode="search", genres=None, page=1, perPage=50):
     url = 'https://graphql.anilist.co'
     graph_query = '''
     query ($search: String, $sort: [MediaSort], $genre: String, $page: Int, $perPage: Int) {
@@ -55,19 +57,7 @@ def fetch_anilist(query=None, mode="search", genres=None, page=1, perPage=50):
           averageScore episodes genres description
           tags { name rank }
           studios(isMain: true) { nodes { name } }
-          relations {
-            edges {
-              relationType
-              node { id idMal }
-            }
-          }
           trailer { site id }
-          characters(sort: ROLE, perPage: 6) {
-            edges {
-              node { name { full } image { large } }
-              voiceActors(language: JAPANESE) { name { full } image { large } }
-            }
-          }
         }
       }
     }
@@ -93,13 +83,15 @@ def fetch_anilist(query=None, mode="search", genres=None, page=1, perPage=50):
 
     # Check cache
     cache_key = f"anilist:{mode}:{query}:{genres}:{page}"
-    cached_data = cache.get(cache_key)
+    cached_data = await cache.get(cache_key)
     if cached_data:
         return cached_data[0], cached_data[1] # Returns normalized, page_info
 
     try:
-        anilist_limiter.acquire()
-        response = requests.post(url, json={'query': graph_query, 'variables': variables}, headers=COMMON_HEADERS, timeout=15)
+        await anilist_limiter.acquire()
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, json={'query': graph_query, 'variables': variables}, headers=COMMON_HEADERS, timeout=15)
+            await anilist_limiter.update_limits(response.headers)
         if response.status_code == 403 and "disabled" in response.text:
              raise Exception("AniList API Disabled")
         response.raise_for_status()
@@ -133,14 +125,14 @@ def fetch_anilist(query=None, mode="search", genres=None, page=1, perPage=50):
                 'genres': [{'name': g} for g in item['genres']],
                 'synopsis': desc,
                 'trailer': {'url': trailer_url},
-                'characters': item.get('characters', {}).get('edges', []),
+                'characters': [],
                 'tags': [t['name'] for t in item.get('tags', []) if (t.get('rank') or 0) > 60],
                 'studios': [s['name'] for s in item.get('studios', {}).get('nodes', [])],
-                'relations': item.get('relations', {}).get('edges', [])
+                'relations': []
             }
             normalized.append(entry)
         result = normalized, page_info
-        cache.set(cache_key, result, ttl=3600)
+        await cache.set(cache_key, result, ttl=3600)
         return result
     except Exception as e:
         # Phase 1: log fallback event with the actual exception type as reason
@@ -206,13 +198,13 @@ def fetch_anilist(query=None, mode="search", genres=None, page=1, perPage=50):
                 "hasNextPage": j_data.get('pagination', {}).get('has_next_page', False)
             }
             # Phase 4: 10min TTL for search fallback — search results should refresh frequently
-            cache.set(cache_key, result, ttl=600)
+            await cache.set(cache_key, result, ttl=600)
             return result
         except Exception as je:
             print(f"[Jikan fallback ERROR]: {je}")
             return [], {}
 
-def fetch_from_anilist(start_unix: int, end_unix: int) -> list[dict]:
+async def fetch_from_anilist(start_unix: int, end_unix: int) -> list[dict]:
     url = 'https://graphql.anilist.co'
     query = '''
     query ($start: Int, $end: Int, $page: Int) {
@@ -243,8 +235,10 @@ def fetch_from_anilist(start_unix: int, end_unix: int) -> list[dict]:
     while page <= 10:
         variables = {'start': start_unix, 'end': end_unix, 'page': page}
         try:
-            anilist_limiter.acquire()
-            response = requests.post(url, json={'query': query, 'variables': variables}, headers=COMMON_HEADERS, timeout=timeout_sec)
+            await anilist_limiter.acquire()
+            async with httpx.AsyncClient() as client:
+                response = await client.post(url, json={'query': query, 'variables': variables}, headers=COMMON_HEADERS, timeout=timeout_sec)
+                await anilist_limiter.update_limits(response.headers)
             if response.status_code != 200:
                 raise AniListFetchError(f"AniList HTTP Error", status_code=response.status_code)
             
@@ -298,18 +292,18 @@ def fetch_from_jikan(day_name: str) -> list[dict]:
             
     return all_schedules
 
-def fetch_airing_schedule(day_name: str, user_timezone: str) -> list[dict]:
+async def fetch_airing_schedule(day_name: str, user_timezone: str) -> list[dict]:
     start, end = get_utc_window(day_name, user_timezone)
     cache_key = f"schedule:{day_name}:{user_timezone}"
     
-    cached = cache.get(cache_key)
+    cached = await cache.get(cache_key)
     if cached is not None:
         return cached
 
     try:
-        raw = fetch_from_anilist(start, end)
+        raw = await fetch_from_anilist(start, end)
         normalized = normalize_to_uif("anilist", raw)
-        cache.set(cache_key, normalized, ttl=3600)  # 1h: AniList volatile data
+        await cache.set(cache_key, normalized, ttl=3600)  # 1h: AniList volatile data
         return normalized
     except AniListFetchError as e:
         # Phase 1: log the fallback before switching to Jikan
@@ -320,13 +314,13 @@ def fetch_airing_schedule(day_name: str, user_timezone: str) -> list[dict]:
         raw = fetch_from_jikan(day_name)
         normalized = normalize_to_uif("jikan", raw)
         # Phase 4: 15min for airing schedule fallback — more time-sensitive
-        cache.set(cache_key, normalized, ttl=900)
+        await cache.set(cache_key, normalized, ttl=900)
         return normalized
     except JikanFetchError as e:
         logger.error(f"Jikan failed: {e}")
         raise ScheduleFetchError("Unable to retrieve schedule data. Please try again.")
 
-def fetch_anilist_media(media_id, is_mal=True):
+async def fetch_anilist_media(media_id, is_mal=True):
     url = 'https://graphql.anilist.co'
     id_field = "idMal" if is_mal else "id"
     query = f"""
@@ -421,8 +415,10 @@ def fetch_anilist_media(media_id, is_mal=True):
     }}
     """
     try:
-        anilist_limiter.acquire()
-        response = requests.post(url, json={'query': query, 'variables': {'id': int(media_id)}}, headers=COMMON_HEADERS, timeout=15)
+        await anilist_limiter.acquire()
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, json={'query': query, 'variables': {'id': int(media_id)}}, headers=COMMON_HEADERS, timeout=15)
+            await anilist_limiter.update_limits(response.headers)
         if response.status_code == 403 and "disabled" in response.text:
              raise Exception("AniList API Disabled")
         response.raise_for_status()
@@ -495,7 +491,7 @@ def fetch_anilist_media(media_id, is_mal=True):
                 } for e in item['relations']['edges']
             ]
         }
-    except requests.exceptions.HTTPError as e:
+    except httpx.HTTPStatusError as e:
         if e.response.status_code == 404:
             # Expected if AniList does not have this ID mapped
             pass
@@ -505,9 +501,9 @@ def fetch_anilist_media(media_id, is_mal=True):
     except Exception as e:
         print(f"[AniList media detail ERROR]: {e}")
         return None
-def fetch_anilist_relations(id_mal):
+async def fetch_anilist_relations(id_mal):
     cache_key = f"anilist:relations:{id_mal}"
-    cached = cache.get(cache_key)
+    cached = await cache.get(cache_key)
     if cached: return cached
 
     url = 'https://graphql.anilist.co'
@@ -532,8 +528,10 @@ def fetch_anilist_relations(id_mal):
     }
     """
     try:
-        anilist_limiter.acquire()
-        res = requests.post(url, json={'query': query, 'variables': {'id': id_mal}}, headers=COMMON_HEADERS, timeout=10)
+        await anilist_limiter.acquire()
+        async with httpx.AsyncClient() as client:
+            res = await client.post(url, json={'query': query, 'variables': {'id': id_mal}}, headers=COMMON_HEADERS, timeout=10)
+            await anilist_limiter.update_limits(res.headers)
         if res.status_code == 403 and "disabled" in res.text:
              raise Exception("AniList API Disabled")
         data = res.json()
@@ -549,15 +547,15 @@ def fetch_anilist_relations(id_mal):
                 "title_english": node['title']['english'] or node['title']['romaji'],
                 "title_romaji": node['title']['romaji']
             })
-        cache.set(cache_key, formatted, ttl=43200) # 12 hours
+        await cache.set(cache_key, formatted, ttl=43200) # 12 hours
         return formatted
     except Exception as e:
         print(f"AniList Relations Error: {e}")
         return []
 
-def fetch_seasonal_intel(year: int, season: str, page: int = 1) -> dict:
+async def fetch_seasonal_intel(year: int, season: str, page: int = 1) -> dict:
     cache_key = f"seasonal_intel:{year}:{season}:{page}"
-    cached = cache.get(cache_key)
+    cached = await cache.get(cache_key)
     if cached is not None:
         return cached
 
@@ -584,8 +582,10 @@ def fetch_seasonal_intel(year: int, season: str, page: int = 1) -> dict:
     timeout_sec = int(os.getenv("ANILIST_REQUEST_TIMEOUT_MS", 8000)) / 1000.0
 
     try:
-        anilist_limiter.acquire()
-        r = requests.post(url, json={'query': q, 'variables': {'season': season.upper(), 'year': year, 'page': page}}, headers=COMMON_HEADERS, timeout=timeout_sec)
+        await anilist_limiter.acquire()
+        async with httpx.AsyncClient() as client:
+            r = await client.post(url, json={'query': q, 'variables': {'season': season.upper(), 'year': year, 'page': page}}, headers=COMMON_HEADERS, timeout=timeout_sec)
+            await anilist_limiter.update_limits(r.headers)
         if r.status_code == 429 or r.status_code >= 500:
              raise AniListFetchError(f"AniList returned {r.status_code}", status_code=r.status_code)
         r.raise_for_status()
@@ -598,7 +598,7 @@ def fetch_seasonal_intel(year: int, season: str, page: int = 1) -> dict:
         
         normalized = normalize_to_uif("anilist", media_list)
         result = {"data": normalized, "page": page, "has_next": page_info.get("hasNextPage", False), "source": "anilist"}
-        cache.set(cache_key, result, ttl=21600) # 6 hours
+        await cache.set(cache_key, result, ttl=21600) # 6 hours
         return result
     except Exception as e:
         # Phase 1: log before switching to Jikan
@@ -618,18 +618,18 @@ def fetch_seasonal_intel(year: int, season: str, page: int = 1) -> dict:
             result = {"data": normalized, "page": page, "has_next": has_next, "source": "jikan"}
 
             # Phase 4: 30min for stable seasonal metadata — reduces Jikan load during AniList outages
-            cache.set(cache_key, result, ttl=1800)
+            await cache.set(cache_key, result, ttl=1800)
             return result
         except Exception as je:
             logger.error(f"Jikan seasonal fallback failed: {je}")
             raise ScheduleFetchError("Unable to retrieve seasonal data. Please try again.")
 
-def fetch_anilist_top(page: int = 1, perPage: int = 50, genre: str = None, year: int = None):
+async def fetch_anilist_top(page: int = 1, perPage: int = 50, genre: str = None, year: int = None):
     # Normalize empty genre string to None to avoid AniList filtering by literally ""
     if genre == "": genre = None
     
     cache_key = f"anilist:top:{page}:{perPage}:{genre}:{year}"
-    # cached = cache.get(cache_key)
+    # cached = await cache.get(cache_key)
     # if cached: return cached[0], cached[1]
 
     url = 'https://graphql.anilist.co'
@@ -656,8 +656,10 @@ def fetch_anilist_top(page: int = 1, perPage: int = 50, genre: str = None, year:
     }
     '''
     try:
-        anilist_limiter.acquire()
-        r = requests.post(url, json={'query': q, 'variables': {'page': page, 'perPage': perPage, 'genre': genre, 'year': year}}, headers=COMMON_HEADERS, timeout=15)
+        await anilist_limiter.acquire()
+        async with httpx.AsyncClient() as client:
+            r = await client.post(url, json={'query': q, 'variables': {'page': page, 'perPage': perPage, 'genre': genre, 'year': year}}, headers=COMMON_HEADERS, timeout=15)
+            await anilist_limiter.update_limits(r.headers)
         if r.status_code == 403 and "disabled" in r.text:
              raise Exception("AniList API Disabled")
         r.raise_for_status()
@@ -685,7 +687,7 @@ def fetch_anilist_top(page: int = 1, perPage: int = 50, genre: str = None, year:
                 'synopsis': item.get('description', '').replace('<br>', '').replace('<i>', '').replace('</i>', '')
             })
         result = normalized, page_info
-        cache.set(cache_key, result, ttl=43200) # 12 hours
+        await cache.set(cache_key, result, ttl=43200) # 12 hours
         return result
     except Exception as e:
         # Phase 1: log before switching to Jikan
@@ -732,13 +734,13 @@ def fetch_anilist_top(page: int = 1, perPage: int = 50, genre: str = None, year:
 
             result = unique_normalized, {"hasNextPage": j_data.get('pagination', {}).get('has_next_page', False), "lastPage": j_data.get('pagination', {}).get('last_visible_page', 1)}
             # Phase 4: 30min for cover images, studios, basic metadata (stable data)
-            cache.set(cache_key, result, ttl=1800)
+            await cache.set(cache_key, result, ttl=1800)
             return result
         except Exception as je:
             print(f"[Jikan top fallback ERROR]: {je}")
             return [], {}
 
-def fetch_anilist_user_list(username: str):
+async def fetch_anilist_user_list(username: str):
     """
     Fetches the full anime list for a given AniList username.
     Standardizes status mapping to RoninHub's internal collection schema.
@@ -768,8 +770,10 @@ def fetch_anilist_user_list(username: str):
     }
     '''
     try:
-        anilist_limiter.acquire()
-        response = requests.post(url, json={'query': query, 'variables': {'username': username}}, headers=COMMON_HEADERS, timeout=20)
+        await anilist_limiter.acquire()
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, json={'query': query, 'variables': {'username': username}}, headers=COMMON_HEADERS, timeout=20)
+            await anilist_limiter.update_limits(response.headers)
         response.raise_for_status()
         data = response.json()
         
@@ -808,3 +812,58 @@ def fetch_anilist_user_list(username: str):
     except Exception as e:
         print(f"[AniList user sync ERROR]: {e}")
         return None
+
+from itertools import islice
+
+def _chunked(iterable, n):
+    it = iter(iterable)
+    while True:
+        chunk = list(islice(it, n))
+        if not chunk: return
+        yield chunk
+
+async def fetch_anilist_bulk(ids: list[int]) -> list[dict]:
+    if not ids: return []
+    
+    url = 'https://graphql.anilist.co'
+    query = """
+    query ($ids: [Int], $page: Int, $perPage: Int) {
+      Page (page: $page, perPage: $perPage) {
+        media (id_in: $ids, type: ANIME) {
+          id
+          idMal
+          title { english romaji }
+          coverImage { extraLarge }
+          averageScore
+          episodes
+          genres
+          description
+          status
+          format
+        }
+      }
+    }
+    """
+    
+    results_map = {}
+    for chunk in _chunked(ids, 50):
+        variables = {'ids': chunk, 'page': 1, 'perPage': 50}
+        try:
+            await anilist_limiter.acquire()
+            async with httpx.AsyncClient() as client:
+                r = await client.post(url, json={'query': query, 'variables': variables}, headers=COMMON_HEADERS, timeout=15)
+                await anilist_limiter.update_limits(r.headers)
+            r.raise_for_status()
+            data = r.json()
+            media_list = data.get('data', {}).get('Page', {}).get('media', [])
+            
+            normalized = normalize_to_uif("anilist", media_list)
+            for item in normalized:
+                results_map[item['idAniList']] = item
+        except Exception as e:
+            print(f"AniList Bulk Fetch Error for chunk: {e}")
+            
+    final_results = []
+    for aid in ids:
+        final_results.append(results_map.get(aid))
+    return final_results

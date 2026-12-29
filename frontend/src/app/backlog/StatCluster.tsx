@@ -95,13 +95,25 @@ export const StatCluster: React.FC<StatClusterProps> = ({
         </div>
         <div className={styles.statSub}>≈ {stats.solarYears} SOLAR_YEARS AT CURRENT FREQUENCY</div>
         <div className={styles.watchRateRow}>
-          <span className={styles.watchRateLabel}>WATCH_RATE //</span>
+          <label htmlFor="watch-rate-input" className={styles.watchRateLabel}>WATCH_RATE //</label>
           <input
+            id="watch-rate-input"
+            aria-label="Watch rate in episodes per day"
             type="number"
             min={1}
             max={50}
+            step={1}
             value={watchRate}
-            onChange={(e) => onWatchRateChange(parseInt(e.target.value) || 1)}
+            onKeyDown={(e) => {
+              if (['-', '+', 'e', 'E', '.'].includes(e.key)) {
+                e.preventDefault();
+              }
+            }}
+            onChange={(e) => {
+              const parsed = parseInt(e.target.value, 10);
+              const clamped = Number.isFinite(parsed) ? Math.max(1, Math.min(50, parsed)) : 1;
+              onWatchRateChange(clamped);
+            }}
             className={styles.watchRateInput}
           />
           <span className={styles.watchRateUnit}>eps/day</span>
@@ -115,7 +127,9 @@ export const StatCluster: React.FC<StatClusterProps> = ({
           {stats.avgDaysPerSeries}<span className={styles.statUnit}>days/series</span>
         </div>
         <div className={styles.statSub}>AVG TIME PER BACKLOG NODE</div>
-        <div className={styles.nextItem}>NEXT: {stats.nextNode?.title ?? 'NONE'}</div>
+        <div className={styles.nextItem} title={stats.nextNode?.title ?? undefined}>
+          NEXT: {stats.nextNode?.title ?? 'NONE'}
+        </div>
       </div>
     </div>
   );

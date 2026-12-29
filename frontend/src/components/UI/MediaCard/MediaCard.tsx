@@ -7,7 +7,7 @@ import styles from './MediaCard.module.css';
 import { mediaCardVariants } from '@/animations/motions';
 
 /**
- * RONIN_MEDIA_CARD_MOTION_ENGINE
+ * ANIHUB_MEDIA_CARD_MOTION_ENGINE
  * Replicates AniList's timing feel while maintaining RDS tactical visual distinction.
  */
 
@@ -98,6 +98,8 @@ export const MediaCard = ({
         <img 
           src={imageUrl || 'https://via.placeholder.com/400x600?text=NO_IMAGE'} 
           alt={title} 
+          loading="lazy"
+          decoding="async"
           className={styles.poster}
           onError={(e) => {
             (e.target as HTMLImageElement).src = 'https://via.placeholder.com/400x600?text=UPLINK_FAILURE';

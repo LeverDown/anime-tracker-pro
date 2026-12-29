@@ -34,7 +34,10 @@
 
 .actionGroup {
   display: flex;
-  gap: var(--space-3);
+  align-items: stretch;
+  gap: 0;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .rouletteButton {
@@ -94,6 +97,19 @@
   color: var(--text-main);
   border-color: var(--primary-color);
   box-shadow: 0 0 15px var(--glow-border);
+  position: relative;
+}
+
+/* Bottom accent line on active tab — consistent with Navbar/ChronosSlider */
+.statusButtonActive::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--primary-color);
+  box-shadow: 0 0 8px var(--primary-color);
 }
 
 .countBadge {
@@ -108,17 +124,124 @@
   opacity: 1;
 }
 
+/* ── Search Row — seamless single-bar toolbar ──────────────────────── */
 .searchRow {
   display: flex;
-  gap: 1px;
-  align-items: center;
+  align-items: stretch;
+  gap: 0;
   margin-top: 12px;
-  background: var(--hud-footer-border);
   border: 1px solid var(--hud-footer-border);
+  background: var(--bg-deep);
+  height: 36px;
+  overflow: hidden;
+}
+
+.searchCountBadge {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  font-size: 10px;
+  font-weight: 900;
+  font-family: var(--font-mono);
+  color: var(--text-main);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  border-right: 1px solid var(--hud-footer-border);
+  background: var(--bg-deep);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+/* Animated purple dot before the count */
+.searchCountDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary-color);
+  box-shadow: 0 0 6px var(--primary-glow), 0 0 12px var(--primary-glow);
+  flex-shrink: 0;
+  animation: dotPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes dotPulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 6px var(--primary-glow); }
+  50%       { opacity: 0.65; box-shadow: 0 0 14px var(--primary-glow-heavy, var(--primary-glow)); }
 }
 
 .searchInputWrapper {
   flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  background: transparent;
+  position: relative;
+  border-right: 1px solid var(--hud-footer-border);
+  min-width: 0;
+}
+
+/* The "/" shortcut hint badge */
+.searchSlashHint {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--text-dark);
+  border: 1px solid var(--hud-footer-border);
+  padding: 1px 5px;
+  line-height: 1.4;
+  letter-spacing: 0;
+  user-select: none;
+  opacity: 0.7;
+  transition: opacity 0.15s;
+}
+
+.searchInputWrapper:focus-within .searchSlashHint {
+  opacity: 0;
+}
+
+.searchInput {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  caret-color: var(--primary-color);
+  min-width: 0;
+}
+
+.searchInput::placeholder {
+  color: var(--text-dark);
+  letter-spacing: 0.06em;
+  opacity: 0.7;
+}
+
+.searchClear {
+  background: none;
+  border: none;
+  color: var(--text-dark);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  transition: color 0.15s;
+  flex-shrink: 0;
+}
+
+.searchClear:hover {
+  color: var(--primary-color);
+}
+
+/* Focus glow on the entire search wrapper */
+.searchInputWrapper:focus-within {
+  box-shadow: inset 0 -2px 0 var(--primary-color);
+  background: rgba(139, 92, 246, 0.03);
 }
 
 .collectionGrid {
@@ -464,3 +587,387 @@
 .scoreSelect:hover {
   border-color: var(--primary-color);
 }
+
+/* ── Filter Active Badge (on FILTERS button) ─────────────────────── */
+.filterActiveBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary-color);
+  color: white;
+  font-size: 9px;
+  font-weight: 900;
+  font-family: var(--font-mono);
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+  box-shadow: 0 0 6px var(--glow-border);
+}
+
+/* ── RDS-consistent Filter Chips ─────────────────────────────────── */
+.filterChip {
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 900;
+  font-family: var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border: 1px solid var(--chip-border);
+  background: transparent;
+  color: var(--chip-color);
+  cursor: pointer;
+  transition: all 120ms;
+  white-space: nowrap;
+}
+
+.filterChip:hover {
+  color: var(--chip-active-color);
+  border-color: var(--chip-active-border);
+  background: var(--chip-active-bg);
+}
+
+.filterChipActive {
+  color: var(--chip-active-color) !important;
+  border-color: var(--chip-active-border) !important;
+  background: var(--chip-active-bg) !important;
+  box-shadow: 0 0 10px var(--glow-border);
+}
+
+.filterClearAll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  font-size: 10px;
+  font-weight: 900;
+  font-family: var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.06);
+  color: #ef4444;
+  cursor: pointer;
+  transition: all 120ms;
+}
+
+.filterClearAll:hover {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.3);
+}
+
+/* ── Toolbar separator ─────────────────────────────────────────────── */
+.toolbarSep {
+  width: 1px;
+  height: 20px;
+  background: var(--hud-footer-border);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+
+/* ── Inline toolbar buttons (STATS, SYNC, IMPORT, FILTERS) ────────── */
+.toolbarBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  height: 100%;
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--hud-footer-border);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 120ms;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.toolbarBtn:hover {
+  color: var(--text-main);
+  background: var(--glow-active-bg);
+}
+
+.toolbarBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.toolbarBtnPrimary {
+  background: hsl(var(--primary-hsl)) !important;
+  color: #fff !important;
+  border-left-color: transparent !important;
+  box-shadow: 0 0 18px hsl(var(--primary-hsl) / 0.45);
+}
+
+.toolbarBtnPrimary:hover {
+  background: hsl(var(--primary-hsl) / 0.85) !important;
+  box-shadow: 0 0 24px hsl(var(--primary-hsl) / 0.6);
+}
+
+.toolbarBtnFilterActive {
+  color: hsl(var(--primary-hsl)) !important;
+  border-left-color: hsl(var(--primary-hsl) / 0.4) !important;
+  background: hsl(var(--primary-hsl) / 0.08) !important;
+}
+
+
+/* ── GRID / LIST view toggle ───────────────────────────────────────── */
+.viewToggle {
+  display: flex;
+  align-items: stretch;
+  border-left: 1px solid var(--hud-footer-border);
+  border-right: 1px solid var(--hud-footer-border);
+}
+
+.viewToggleBtn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 12px;
+  height: 100%;
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: all 120ms;
+  border-right: 1px solid var(--hud-footer-border);
+  white-space: nowrap;
+}
+
+.viewToggleBtn:last-child {
+  border-right: none;
+}
+
+.viewToggleBtn:hover {
+  color: var(--text-main);
+  background: var(--glow-active-bg);
+}
+
+.viewToggleBtnActive {
+  background: hsl(var(--primary-hsl)) !important;
+  color: #fff !important;
+  box-shadow: none !important;
+}
+
+/* ── SORT button + dropdown ────────────────────────────────────────── */
+.sortBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  height: 100%;
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--hud-footer-border);
+  border-right: 1px solid var(--hud-footer-border);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: all 120ms;
+  white-space: nowrap;
+}
+
+.sortBtn:hover {
+  color: var(--text-main);
+  background: var(--glow-active-bg);
+  border-color: var(--primary-color);
+}
+
+.sortBtnActive {
+  color: var(--primary-color) !important;
+  border-color: var(--primary-color) !important;
+  background: var(--glow-active-bg) !important;
+}
+
+.sortActiveLabel {
+  background: var(--primary-color);
+  color: white;
+  font-size: 8px;
+  font-family: var(--font-mono);
+  font-weight: 900;
+  padding: 1px 5px;
+  letter-spacing: 0.06em;
+}
+
+.sortDropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  background: var(--bg-deep);
+  border: 1px solid var(--primary-color);
+  z-index: 100;
+  min-width: 160px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6), 0 0 20px var(--glow-border);
+  display: flex;
+  flex-direction: column;
+}
+
+.sortOption {
+  display: flex;
+  align-items: center;
+  padding: 9px 14px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--hud-footer-border);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 100ms;
+  text-align: left;
+}
+
+.sortOption:last-child {
+  border-bottom: none;
+}
+
+.sortOption:hover {
+  background: var(--glow-active-bg);
+  color: var(--text-main);
+}
+
+.sortOptionActive {
+  color: var(--primary-color) !important;
+  background: var(--glow-active-bg) !important;
+}
+
+/* ── LIST VIEW ─────────────────────────────────────────────────────── */
+.listView {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--hud-footer-border);
+}
+
+.listRow {
+  display: grid;
+  grid-template-columns: 48px 1fr 180px 52px 36px;
+  align-items: center;
+  gap: 0;
+  background: var(--hud-topbar-bg);
+  cursor: pointer;
+  border-left: 2px solid transparent;
+  transition: all 120ms;
+}
+
+.listRow:hover {
+  background: var(--glow-active-bg);
+  border-left-color: var(--primary-color);
+}
+
+.listThumb {
+  width: 48px;
+  height: 64px;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+}
+
+.listMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 16px;
+  min-width: 0;
+}
+
+.listTitle {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--text-main);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.listSeasons {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--primary-color);
+  letter-spacing: 0.08em;
+}
+
+.listGenres {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-dark);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.listProgress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 16px;
+}
+
+.listProgressBar {
+  height: 2px;
+  background: var(--hud-footer-border);
+  width: 100%;
+}
+
+.listProgressFill {
+  height: 100%;
+  transition: width 0.4s;
+  box-shadow: 0 0 6px var(--primary-color);
+}
+
+.listProgressLabel {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--text-dim);
+  letter-spacing: 0.06em;
+}
+
+.listScore {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 950;
+  text-align: center;
+  letter-spacing: -0.02em;
+}
+
+.listDelete {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--text-dark);
+  cursor: pointer;
+  height: 100%;
+  width: 36px;
+  transition: all 150ms;
+  border-left: 1px solid var(--hud-footer-border);
+}
+
+.listDelete:hover {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+

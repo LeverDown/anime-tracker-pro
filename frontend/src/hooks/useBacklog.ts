@@ -2,6 +2,8 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/queryKeys';
+import { userKeys } from '@/hooks/queries/useUser';
+import { animeKeys } from '@/hooks/queries/useAnime';
 import {
   fetchBacklogList,
   updateAnimeStatus,
@@ -33,7 +35,7 @@ export function useUpdateAnimeStatus() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, status }: { id: number; status: AnimeStatus }) =>
+    mutationFn: ({ id, status }: { id: string | number; status: AnimeStatus }) =>
       updateAnimeStatus(id, status),
 
     onMutate: async ({ id, status }) => {
@@ -68,10 +70,10 @@ export function useUpdateAnimeStatus() {
     },
 
     onSettled: () => {
-      // Always refetch after mutation to sync server state
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.backlog.list('PLAN_TO_WATCH'),
-      });
+      // Refetch backlog, user collection/stats/profile, and anime list caches across tabs
+      queryClient.invalidateQueries({ queryKey: ['backlog'] });
+      queryClient.invalidateQueries({ queryKey: userKeys.all() });
+      queryClient.invalidateQueries({ queryKey: animeKeys.lists() });
     },
   });
 }

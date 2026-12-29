@@ -12,6 +12,7 @@ import { NeuralRoulette } from './NeuralRoulette';
 import { ThreatAssessment } from './ThreatAssessment';
 import { BacklogSkeleton } from './BacklogSkeleton';
 import { BacklogError } from './BacklogError';
+import { HUDFooter } from './HUDFooter';
 import styles from './backlog.module.css';
 
 export function BacklogClient() {
@@ -28,15 +29,15 @@ export function BacklogClient() {
   const {
     sortMode, setSortMode,
     activeGenres, toggleGenre,
-    allGenres, filteredEntries,
+    allGenres, genreFilteredEntries, filteredEntries,
   } = useBacklogFilter(entries);
 
   // Roulette uses the GENRE-filtered pool (not the sort-filtered one)
-  const roulettePool = filteredEntries;
+  const roulettePool = genreFilteredEntries;
   const { isSpinning, result, diceFace, spin, reset } = useRoulette(roulettePool);
 
   // ── Actions ────────────────────────────────────────────
-  function handleStart(id: number) {
+  function handleStart(id: string | number) {
     updateStatus({ id, status: 'WATCHING' });
   }
 
@@ -46,15 +47,28 @@ export function BacklogClient() {
     reset();
   }
 
-  function handleIntel(id: number) {
-    // Navigate to anime details - using malId or id as per app routing logic
-    // Assuming /anime/[id] exists
-    router.push(`/anime/${id}`);
+  function handleIntel(id: string | number) {
+    const cleanId = typeof id === 'string' ? id.replace(/^(anilist_|mal_)/, '') : id;
+    router.push(`/anime/${cleanId}`);
   }
 
   // ── Loading & Error states ─────────────────────────────
-  if (isLoading) return <BacklogSkeleton />;
-  if (isError)   return <BacklogError />;
+  if (isLoading) {
+    return (
+      <>
+        <BacklogSkeleton />
+        <HUDFooter section="BACKLOG" count={0} />
+      </>
+    );
+  }
+  if (isError) {
+    return (
+      <>
+        <BacklogError />
+        <HUDFooter section="BACKLOG" count={0} />
+      </>
+    );
+  }
 
   return (
     <div className={styles.backlogPage}>
@@ -97,6 +111,7 @@ export function BacklogClient() {
           />
         </div>
       </div>
+      <HUDFooter section="BACKLOG" count={entries.length} />
     </div>
   );
 }

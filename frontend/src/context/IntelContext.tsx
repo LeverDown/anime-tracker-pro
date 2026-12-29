@@ -11,117 +11,85 @@ export interface AiringEpisode {
   thumbnail: string;
 }
 
-export interface SeasonalIntel {
-  season: string;
-  year: number;
-  trendingTargets: string[];
-  summary: string;
-}
-
 interface IntelContextType {
   upcomingEpisodes: AiringEpisode[];
-  seasonalIntel: SeasonalIntel | null;
-  dismissAlert: (id: number) => void;
-  dismissIntel: () => void;
-  refreshIntel: () => Promise<void>;
+  unreadCount: number;
+  dismissAlert: (id: number, episode: number) => void;
+  clearUnread: () => void;
 }
 
 export const IntelContext = createContext<IntelContextType | undefined>(undefined);
 
-const safeLocalGet = <T,>(key: string, fallback: T): T => {
+// ── Persistent storage helpers ────────────────────────────────────────────────
+
+/** Returns a Set of "<anime_id>_ep<episode>" strings that have been dismissed. */
+const getDismissed = (): Set<string> => {
   try {
-    if (typeof window === 'undefined') return fallback;
-    const val = localStorage.getItem(key);
-    return val ? JSON.parse(val) : fallback;
-  } catch (err) {
-    console.warn(`STORAGE_READ_ACCESS_DENIED // ${key}`, err);
-    return fallback;
+    if (typeof window === 'undefined') return new Set();
+    const raw = localStorage.getItem('dismissed_alerts_v2');
+    return raw ? new Set(JSON.parse(raw)) : new Set();
+  } catch {
+    return new Set();
   }
 };
 
-const safeLocalSet = (key: string, value: unknown): void => {
+const addDismissed = (key: string): void => {
   try {
     if (typeof window === 'undefined') return;
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch (err) {
-    console.warn(`STORAGE_WRITE_ACCESS_DENIED // ${key}`, err);
-  }
+    const current = getDismissed();
+    current.add(key);
+    // Keep at most 500 entries to avoid bloat
+    const entries = Array.from(current).slice(-500);
+    localStorage.setItem('dismissed_alerts_v2', JSON.stringify(entries));
+  } catch {}
 };
 
+// ── Provider ──────────────────────────────────────────────────────────────────
+
 export const IntelProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const auth = useContext(AuthContext);
+  const auth   = useContext(AuthContext);
   const userId = auth?.user ?? null;
-  
+
   const [upcomingEpisodes, setUpcomingEpisodes] = useState<AiringEpisode[]>([]);
-  const [seasonalIntel, setSeasonalIntel] = useState<SeasonalIntel | null>(null);
+  const [unreadCount,      setUnreadCount]      = useState<number>(0);
 
-  // For simplicity, check if user is logged in to enable SSE.
-  // In a full implementation, we'd fetch actual notification preferences.
+  const handleAlert = useCallback((alert: { anime_id: number; title: string; episode: number; airing_at: number; cover_image: string }) => {
+    const dismissKey = `${alert.anime_id}_ep${alert.episode}`;
+    if (getDismissed().has(dismissKey)) return;
+
+    setUpcomingEpisodes(prev => {
+      // De-duplicate: same show+episode already in list?
+      if (prev.find(ep => ep.id === alert.anime_id && ep.episode === alert.episode)) return prev;
+      return [...prev, {
+        id:        alert.anime_id,
+        title:     alert.title,
+        episode:   alert.episode,
+        airingAt:  alert.airing_at,
+        thumbnail: alert.cover_image,
+      }];
+    });
+
+    setUnreadCount(n => n + 1);
+  }, []);
+
   const alertsEnabled = !!userId;
-  
-  const { lastAlert, lastSeasonal } = useAlertsSSE(alertsEnabled);
+  useAlertsSSE(alertsEnabled, handleAlert);
 
-  useEffect(() => {
-    if (lastAlert) {
-      const dismissed = safeLocalGet<number[]>('dismissed_alerts', []);
-      if (!dismissed.includes(lastAlert.anime_id)) {
-        setUpcomingEpisodes(prev => {
-          if (prev.find(ep => ep.id === lastAlert.anime_id && ep.episode === lastAlert.episode)) return prev;
-          return [...prev, {
-            id: lastAlert.anime_id,
-            title: lastAlert.title,
-            episode: lastAlert.episode,
-            airingAt: lastAlert.airing_at,
-            thumbnail: lastAlert.cover_image
-          }];
-        });
-      }
-    }
-  }, [lastAlert]);
+  // ── Actions ──────────────────────────────────────────────────────────────────
 
-  useEffect(() => {
-    if (lastSeasonal) {
-      let intelDismissed = false;
-      try { 
-        if (typeof window !== 'undefined') {
-          intelDismissed = !!sessionStorage.getItem('seasonal_intel_dismissed'); 
-        }
-      } catch {}
-
-      if (!intelDismissed) {
-        setSeasonalIntel({
-          season: lastSeasonal.season,
-          year: lastSeasonal.year,
-          trendingTargets: ["New Data Available"],
-          summary: `PROJECTION: NEW INTEL ACQUIRED FOR ${lastSeasonal.season} ${lastSeasonal.year}. (${lastSeasonal.count} TARGETS)`
-        });
-      }
-    }
-  }, [lastSeasonal]);
-
-  const refreshIntel = useCallback(async () => {
-    // Legacy polling fallback or manual refresh trigger can go here.
-    // We rely on SSE now, so this is mostly a no-op for alerts, 
-    // but could be used to fetch missed alerts.
+  /** Removes a specific episode alert and persists the dismiss key. */
+  const dismissAlert = useCallback((id: number, episode: number) => {
+    setUpcomingEpisodes(prev => prev.filter(ep => !(ep.id === id && ep.episode === episode)));
+    addDismissed(`${id}_ep${episode}`);
   }, []);
 
-  const dismissAlert = useCallback((id: number) => {
-    setUpcomingEpisodes(prev => prev.filter(ep => ep.id !== id));
-    const dismissed = safeLocalGet<number[]>('dismissed_alerts', []);
-    safeLocalSet('dismissed_alerts', [...dismissed, id]);
-  }, []);
-
-  const dismissIntel = useCallback(() => {
-    setSeasonalIntel(null);
-    try { 
-      if (typeof window !== 'undefined') {
-        sessionStorage.setItem('seasonal_intel_dismissed', 'true'); 
-      }
-    } catch {}
+  /** Clears the unread badge without removing episodes from the panel. */
+  const clearUnread = useCallback(() => {
+    setUnreadCount(0);
   }, []);
 
   return (
-    <IntelContext.Provider value={{ upcomingEpisodes, seasonalIntel, dismissAlert, dismissIntel, refreshIntel }}>
+    <IntelContext.Provider value={{ upcomingEpisodes, unreadCount, dismissAlert, clearUnread }}>
       {children}
     </IntelContext.Provider>
   );

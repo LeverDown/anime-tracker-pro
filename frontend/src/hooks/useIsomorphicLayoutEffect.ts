@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 
 /**
  * useIsomorphicLayoutEffect Protocol
@@ -6,18 +6,16 @@ import { useEffect, useLayoutEffect } from 'react';
  */
 export const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
+const emptySubscribe = () => () => {};
+
 /**
  * useMounted Protocol
- * Safely tracks component mount state for client-only logic.
+ * Safely tracks component mount state for client-only logic without cascading renders.
  */
 export const useMounted = (): boolean => {
-  const [mounted, setMounted] = useEffect !== undefined ? (function() {
-    // We use a small hack to avoid the lint rule if we must, 
-    // but better to just use a standard effect and suppress the warning
-    // since this is a known safe pattern for hydration.
-    return [false, (v: boolean) => {}];
-  })() : [false, (v: boolean) => {}];
-
-  // Actually, let's just use the standard way and suppress the lint.
-  return true;
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 };

@@ -1,13 +1,15 @@
 "use client";
 
 import React from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { chronosVariants } from '@/animations/motions';
+import { motion, AnimatePresence, useReducedMotion, Variants } from 'framer-motion';
+import { RDS_EASE_EXPO } from '@/animations/motions';
 
 interface BroadcastSliderProps {
   activeDay: string;
   onDayChange: (day: string) => void;
   direction?: 1 | -1;
+  /** The actual calendar today name — used to render a ● TODAY indicator */
+  todayName?: string;
 }
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -15,24 +17,27 @@ const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 export const BroadcastSlider: React.FC<BroadcastSliderProps> = ({
   activeDay,
   onDayChange,
-  direction = 1
+  direction = 1,
+  todayName,
 }) => {
   const reduced = useReducedMotion();
   const dur = (n: number) => reduced ? 0 : n;
 
-  const variants = {
-    ...chronosVariants,
+  const variants: Variants = {
+    enter: (dir: number) => ({
+      x: dir > 0 ? 48 : -48,
+      opacity: 0,
+    }),
     center: {
-      ...chronosVariants.center,
-      transition: { ...(chronosVariants.center as any)?.transition, duration: dur(0.26) }
+      x: 0,
+      opacity: 1,
+      transition: { duration: dur(0.26), ease: RDS_EASE_EXPO },
     },
-    exit: (dir: number) => {
-      const baseExit = typeof chronosVariants.exit === 'function' ? (chronosVariants.exit as any)(dir, {}, {}) : chronosVariants.exit;
-      return {
-        ...(baseExit as any),
-        transition: { duration: dur(0.16) }
-      };
-    }
+    exit: (dir: number) => ({
+      x: dir < 0 ? 48 : -48,
+      opacity: 0,
+      transition: { duration: dur(0.16) },
+    }),
   };
 
   return (
@@ -43,7 +48,7 @@ export const BroadcastSlider: React.FC<BroadcastSliderProps> = ({
       display: 'flex',
       gap: '4px',
       position: 'relative',
-      overflow: 'hidden'
+      overflow: 'hidden',
     }}>
       <AnimatePresence mode="wait" custom={direction}>
         <motion.div
@@ -56,11 +61,12 @@ export const BroadcastSlider: React.FC<BroadcastSliderProps> = ({
           style={{
             display: 'flex',
             width: '100%',
-            gap: '4px'
+            gap: '4px',
           }}
         >
           {DAYS.map((day) => {
-            const isActive = day === activeDay;
+            const isActive  = day === activeDay;
+            const isToday   = day === todayName;
             const shortName = day.substring(0, 3).toUpperCase();
             
             return (
@@ -77,7 +83,7 @@ export const BroadcastSlider: React.FC<BroadcastSliderProps> = ({
                   transition: 'all 150ms',
                   background: isActive ? 'var(--sector-active-bg)' : 'hsla(var(--primary-hsl) / 0)',
                   borderColor: isActive ? 'var(--sector-active-border)' : 'hsla(var(--primary-hsl) / 0)',
-                  position: 'relative'
+                  position: 'relative',
                 }}
               >
                 <span style={{
@@ -87,19 +93,39 @@ export const BroadcastSlider: React.FC<BroadcastSliderProps> = ({
                   letterSpacing: '0.08em',
                   textTransform: 'uppercase',
                   color: isActive ? 'var(--sector-label-active)' : 'var(--sector-label-inactive)',
-                  display: 'block'
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '5px',
                 }}>
                   {day.toUpperCase()}
+                  {/* Today indicator dot */}
+                  {isToday && (
+                    <motion.span
+                      animate={{ opacity: [1, 0.3, 1] }}
+                      transition={{ duration: 1.2, repeat: Infinity }}
+                      style={{
+                        display: 'inline-block',
+                        width: 5,
+                        height: 5,
+                        borderRadius: '50%',
+                        background: 'var(--primary-color)',
+                        boxShadow: '0 0 6px var(--primary-color)',
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
                 </span>
                 <span style={{
-                  fontSize: '11px',
-                  fontWeight: 950,
+                  fontSize: '10px',
+                  fontWeight: 700,
                   display: 'block',
                   marginTop: '2px',
                   color: isActive ? 'var(--sector-year-active)' : 'var(--sector-year-inactive)',
-                  letterSpacing: '0.1em'
+                  letterSpacing: '0.1em',
+                  fontFamily: 'var(--font-mono)',
                 }}>
-                  {shortName} // SECTOR
+                  {isToday ? '● TODAY' : `${shortName} // SECTOR`}
                 </span>
                 {isActive && (
                   <motion.div
