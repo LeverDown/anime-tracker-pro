@@ -5,12 +5,12 @@ import { jwtVerify } from 'jose';
 const JWT_SECRET = process.env.JWT_SECRET;
 
 export async function proxy(request: NextRequest) {
-  // Public routes bypass validation
+  // Public routes and API/upload proxies bypass Next.js page redirect guard
   if (
     request.nextUrl.pathname === '/' ||
     request.nextUrl.pathname.startsWith('/register') ||
-    request.nextUrl.pathname.startsWith('/api/auth') ||
-    request.nextUrl.pathname.startsWith('/api/proxy/image')
+    request.nextUrl.pathname.startsWith('/api/') ||
+    request.nextUrl.pathname.startsWith('/uploads/')
   ) {
     return NextResponse.next();
   }

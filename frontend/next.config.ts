@@ -1,6 +1,12 @@
 import { withSentryConfig } from '@sentry/nextjs';
 import type { NextConfig } from "next";
 
+const backendProxyOrigin = (
+  process.env.BACKEND_PROXY_TARGET ||
+  (process.env.NEXT_PUBLIC_API_URL === '/api' ? process.env.INTERNAL_API_URL : '') ||
+  ''
+).replace(/\/api\/?$/, '').replace(/\/$/, '');
+
 const nextConfig: NextConfig = {
   reactCompiler: true,
   images: {
@@ -9,6 +15,23 @@ const nextConfig: NextConfig = {
       { protocol: 'https', hostname: 'cdn.myanimelist.net' },
       { protocol: 'https', hostname: 'media.kitsu.io' }
     ],
+  },
+  async rewrites() {
+    if (!backendProxyOrigin) {
+      return { afterFiles: [] };
+    }
+    return {
+      afterFiles: [
+        {
+          source: '/api/:path*',
+          destination: `${backendProxyOrigin}/api/:path*`,
+        },
+        {
+          source: '/uploads/:path*',
+          destination: `${backendProxyOrigin}/uploads/:path*`,
+        },
+      ],
+    };
   },
 };
 

@@ -2,8 +2,11 @@ import axios from 'axios';
 import * as Sentry from "@sentry/nextjs";
 
 const isServer = typeof window === 'undefined';
-const baseURL = isServer 
-  ? (process.env.INTERNAL_API_URL || 'http://backend:8000/api') 
+const serverProxyUrl = process.env.BACKEND_PROXY_TARGET
+  ? `${process.env.BACKEND_PROXY_TARGET.replace(/\/api\/?$/, '').replace(/\/$/, '')}/api`
+  : '';
+const baseURL = isServer
+  ? (process.env.INTERNAL_API_URL || serverProxyUrl || 'http://backend:8000/api')
   : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api');
 
 const axiosInstance = axios.create({
