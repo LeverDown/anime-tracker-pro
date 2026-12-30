@@ -10,7 +10,8 @@ export async function proxy(request: NextRequest) {
     request.nextUrl.pathname === '/' ||
     request.nextUrl.pathname.startsWith('/register') ||
     request.nextUrl.pathname.startsWith('/api/') ||
-    request.nextUrl.pathname.startsWith('/uploads/')
+    request.nextUrl.pathname.startsWith('/uploads/') ||
+    request.nextUrl.pathname.startsWith('/posters/')
   ) {
     return NextResponse.next();
   }

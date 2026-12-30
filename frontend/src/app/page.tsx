@@ -2,26 +2,65 @@
 import React, { useState, useContext, useEffect, JSX } from 'react';
 import axios from 'axios';
 import { useRouter } from 'next/navigation';
+import { motion, useReducedMotion } from 'framer-motion';
+import { CircleAlert, CircleCheck } from 'lucide-react';
 import { AuthContext } from './AuthContext';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Activity, Shield, ChevronRight, Sparkles, Mail, Lock } from 'lucide-react';
 import { useLogin, useRegister } from '@/hooks/queries/useUser';
 import { useMounted } from '@/hooks/useIsomorphicLayoutEffect';
-import { Button, Card, Input, Particles } from '../components/UI';
+import { usePosterUrls } from './posters';
 import styles from './login.module.css';
 
-/**
- * LoginPage Protocol — v3.0 (Full Identity Management)
- * Implements password-based authentication and tactical registration flows.
- */
+const COLUMNS = 8;
+const TILES_PER_COLUMN = 6;
+
+interface Notice {
+  tone: 'error' | 'success';
+  text: string;
+}
+
+function errorText(err: unknown, isRegister: boolean): string {
+  const fallback = isRegister
+    ? "We couldn't create your account. Try again."
+    : "We couldn't sign you in. Try again.";
+  if (!axios.isAxiosError<{ detail?: unknown }>(err)) return fallback;
+  if (!err.response) return "Can't reach the server. Check your connection and try again.";
+  if (err.response.status === 429) return 'Too many attempts. Wait a minute and try again.';
+  if (!isRegister && err.response.status === 401) {
+    return "That username and password don't match. Try again.";
+  }
+  const { detail } = err.response.data ?? {};
+  return typeof detail === 'string' ? detail : fallback;
+}
+
+function PosterWall({ urls }: { urls: string[] }): JSX.Element {
+  return (
+    <div className={styles.wall} aria-hidden="true">
+      {Array.from({ length: COLUMNS }, (_, column) => (
+        <div key={column} className={styles.column}>
+          {Array.from({ length: TILES_PER_COLUMN }, (_, row) => (
+            <div
+              key={row}
+              className={styles.poster}
+              style={{ backgroundImage: `url("${urls[(column * TILES_PER_COLUMN + row) % urls.length]}")` }}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function LoginPage(): JSX.Element {
   const [isRegister, setIsRegister] = useState<boolean>(false);
   const [username, setUsername] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [email, setEmail] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
-  
+  const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
   const mounted = useMounted();
+  const reduceMotion = useReducedMotion();
+  const posters = usePosterUrls();
   const auth = useContext(AuthContext);
   const router = useRouter();
 
@@ -39,10 +78,10 @@ export default function LoginPage(): JSX.Element {
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
-    setError(null);
+    setNotice(null);
 
     if (!username || !password || (isRegister && !email)) {
-      setError("PLEASE_COMPLETE_ALL_IDENTITY_FIELDS");
+      setNotice({ tone: 'error', text: 'Fill in all the fields to continue.' });
       return;
     }
 
@@ -50,15 +89,10 @@ export default function LoginPage(): JSX.Element {
       register({ username, password, email }, {
         onSuccess: () => {
           setIsRegister(false);
-          setError("REGISTRATION_SUCCESS_PLEASE_LOGIN");
+          setPassword('');
+          setNotice({ tone: 'success', text: 'Account created. Sign in to continue.' });
         },
-        onError: (err) => {
-          if (axios.isAxiosError<{ detail?: string }>(err)) {
-            setError(err.response?.data?.detail || "REGISTRATION_REFUSED_BY_CENTRAL_CORE");
-          } else {
-            setError("REGISTRATION_REFUSED_BY_CENTRAL_CORE");
-          }
-        }
+        onError: (err) => setNotice({ tone: 'error', text: errorText(err, true) }),
       });
     } else {
       login({ username, password }, {
@@ -68,140 +102,131 @@ export default function LoginPage(): JSX.Element {
             router.push('/discover');
           }
         },
-        onError: (err) => {
-          if (axios.isAxiosError<{ detail?: string }>(err)) {
-            setError(err.response?.data?.detail || "AUTHORIZATION_REFUSED_BY_CENTRAL_CORE");
-          } else {
-            setError("AUTHORIZATION_REFUSED_BY_CENTRAL_CORE");
-          }
-        }
+        onError: (err) => setNotice({ tone: 'error', text: errorText(err, false) }),
       });
     }
   };
 
-  if (!mounted) return <div className={styles.container} />;
+  const toggleMode = (): void => {
+    setIsRegister(!isRegister);
+    setShowPassword(false);
+    setNotice(null);
+  };
+
+  if (!mounted) return <div className={styles.page} />;
+
+  const submitLabel = isRegister
+    ? loading ? 'Creating account…' : 'Create account'
+    : loading ? 'Signing in…' : 'Sign in';
 
   return (
-    <div className={`${styles.container} rds-grid`}>
-      <Particles count={30} minSize={2} maxSize={8} />
-      <div className={styles.wrapper}>
+    <div className={styles.page}>
+      {posters.length > 0 && <PosterWall urls={posters} />}
+      <div className={styles.scrim} aria-hidden="true" />
+
+      <div className={styles.center}>
         <motion.div
-          initial={{ opacity: 0, y: 30 }}
+          className={styles.card}
+          initial={reduceMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: 0.3, ease: 'easeOut' }}
         >
-          <div className={styles.header}>
-            <motion.div 
-              animate={{ 
-                scale: [1, 1.05, 1],
-                opacity: [0.8, 1, 0.9, 1, 0.8],
-                skewX: [0, 2, 0, -1, 0]
-              }}
-              transition={{ repeat: Infinity, duration: 4 }}
-              className={styles.logoIcon}
-              style={{ cursor: 'pointer' }}
-              onClick={() => {
-                console.log("LOG_SYSTEM_CHECK_PASSED");
-              }}
-            >
-              <Activity size={48} color="white" fill="white" />
-            </motion.div>
-            <h1 className={styles.title}>
-              ANI<span style={{ color: 'var(--primary-color)' }}>HUB</span>
-            </h1>
+          <div className={styles.brand}>
+            <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+              <path className={styles.markFrame} d="M8 2H28L22 28H2Z" />
+              <path fill="#fff" d="M12 9L21 15L12 21Z" />
+            </svg>
+            <span>AniHub</span>
+          </div>
+
+          <div>
+            <h1 className={styles.title}>{isRegister ? 'Create your account' : 'Welcome back'}</h1>
             <p className={styles.subtitle}>
-              NEURAL_IDENTITY_INTERFACE_V3.0
+              {isRegister ? 'Start tracking what you watch.' : 'Sign in to pick up where you left off.'}
             </p>
           </div>
 
-          <Card className={styles.cardOverrides}>
-            <div className={styles.authLabel}>
-              <Shield size={18} color="var(--primary-color)" />
-              <span className={styles.authLabelText}>
-                {isRegister ? 'INITIALIZING_NEW_ENTRY' : 'AUTHORIZATION_REQUIRED'}
-              </span>
+          <form className={styles.form} onSubmit={handleSubmit} noValidate>
+            {notice && (
+              <div
+                className={notice.tone === 'error' ? styles.error : styles.success}
+                role={notice.tone === 'error' ? 'alert' : 'status'}
+              >
+                {notice.tone === 'error'
+                  ? <CircleAlert size={18} aria-hidden="true" />
+                  : <CircleCheck size={18} aria-hidden="true" />}
+                <span>{notice.text}</span>
+              </div>
+            )}
+
+            <div className={styles.field}>
+              <label htmlFor="username">Username</label>
+              <input
+                id="username"
+                name="username"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="Your username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
             </div>
 
-            <AnimatePresence mode="wait">
-              <motion.form 
-                key={isRegister ? 'reg' : 'login'}
-                initial={{ opacity: 0, x: 10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -10 }}
-                onSubmit={handleSubmit} 
-                style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}
-              >
-                {error && <div className={styles.errorMsg}>{error}</div>}
+            {isRegister && (
+              <div className={styles.field}>
+                <label htmlFor="email">Email</label>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+            )}
 
-                <div className={styles.inputGroup}>
-                  <p className={styles.inputLabel}>PILOT_ID</p>
-                  <Input 
-                    placeholder="USERNAME..." 
-                    value={username}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUsername(e.target.value)}
-                  />
-                </div>
-
-                {isRegister && (
-                  <div className={styles.inputGroup}>
-                    <p className={styles.inputLabel}>COMMS_CHANNEL</p>
-                    <Input 
-                      placeholder="EMAIL_ADDRESS..." 
-                      value={email}
-                      icon={<Mail size={16} />}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
-                    />
-                  </div>
-                )}
-
-                <div className={styles.inputGroup}>
-                  <p className={styles.inputLabel}>SECURITY_KEY</p>
-                  <Input 
-                    type="password"
-                    placeholder="••••••••" 
-                    icon={<Lock size={16} />}
-                    value={password}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
-                  />
-                </div>
-
-                <Button 
-                  type="submit" 
-                  fullWidth 
-                  size="lg" 
-                  disabled={loading}
-                  icon={<ChevronRight size={20} />}
+            <div className={styles.field}>
+              <label htmlFor="password">Password</label>
+              <div className={styles.passwordWrap}>
+                <input
+                  id="password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={isRegister ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className={styles.reveal}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword(!showPassword)}
                 >
-                  {loading ? 'PROCESSING...' : isRegister ? 'REGISTER_IDENTITY' : 'INITIALIZE_SESSION'}
-                </Button>
-              </motion.form>
-            </AnimatePresence>
-
-            <div className={styles.toggleWrapper}>
-              <span className={styles.toggleText}>
-                {isRegister ? 'ALREADY_HAVE_IDENTITY?' : 'NEW_PILOT_DETECTED?'}
-              </span>
-              <button 
-                className={styles.toggleBtn}
-                onClick={() => { setIsRegister(!isRegister); setError(null); }}
-              >
-                {isRegister ? 'LOGIN_HERE' : 'SIGN_UP_HERE'}
-              </button>
-            </div>
-
-            <div className={styles.footer}>
-              <div className={styles.streamInfo}>
-                <Sparkles size={14} />
-                SECURE_ENCRYPTED_DATA_STREAM
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
               </div>
             </div>
-          </Card>
 
-          <p className={styles.copyright}>
-            © 2026 ANIHUB. ALL RIGHTS RESERVED.
+            <button type="submit" className={styles.submit} disabled={loading}>
+              {loading && <span className={styles.spinner} aria-hidden="true" />}
+              {submitLabel}
+            </button>
+          </form>
+
+          <p className={styles.switch}>
+            {isRegister ? 'Already have an account?' : 'New to AniHub?'}{' '}
+            <button type="button" onClick={toggleMode}>
+              {isRegister ? 'Sign in' : 'Create an account'}
+            </button>
           </p>
         </motion.div>
       </div>
+
+      <footer className={styles.footer}>© 2026 AniHub</footer>
     </div>
   );
 }
