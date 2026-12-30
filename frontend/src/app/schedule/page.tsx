@@ -1,9 +1,10 @@
 "use client";
-import React, { useState, JSX, useEffect } from 'react';
+import React, { useState, JSX, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BroadcastSlider, DataPacket } from '../../components/UI';
 import { useSchedule } from '@/lib/scheduleApi';
 import { AiringEntry } from '@/types/schedule';
+import { useMounted } from '@/hooks/useIsomorphicLayoutEffect';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -49,22 +50,20 @@ const LiveClock: React.FC<{ timezone: string }> = ({ timezone }) => {
 };
 
 export default function SchedulePage(): JSX.Element {
-  const [mounted, setMounted] = useState<boolean>(false);
-  const [todayName, setTodayName] = useState<string>(() => getTodayName());
+  const mounted = useMounted();
+  const todayName = mounted ? getTodayName() : '';
   const [activeDay, setActiveDay] = useState<string>(() => getTodayName());
   const [direction, setDirection] = useState<1 | -1>(1);
-  const [timezone, setTimezone] = useState<string>('UTC');
   const [now] = useState<number>(() => Math.floor(Date.now() / 1000));
 
-  useEffect(() => {
-    setMounted(true);
+  const timezone = useMemo(() => {
+    if (!mounted) return 'UTC';
     try {
-      const userTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (userTz) setTimezone(userTz);
-    } catch {}
-    const localToday = getTodayName();
-    setTodayName(localToday);
-  }, []);
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch {
+      return 'UTC';
+    }
+  }, [mounted]);
 
   const { data: response, isPending, isError, error } = useSchedule(activeDay, timezone);
   const airing = response?.data || [];
