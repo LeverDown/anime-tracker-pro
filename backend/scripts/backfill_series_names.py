@@ -27,7 +27,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from database import get_db, Anime
-from core.series_grouper import derive_series_name, backpropagate_series_name, _walk_chain
+from core.series_grouper import resolve_series_chain, backpropagate_series_name
 from anilist import fetch_anilist_relations
 from utils.cache_manager import cache
 from sqlalchemy import text
@@ -45,7 +45,7 @@ async def run_backfill(dry_run: bool = False, batch_size: int = 50):
     with get_db() as session:
         # Only process anime without a series_name already set (resumability).
         rows = session.execute(
-            text("SELECT id, mal_id, anilist_id, title_english, title_romaji FROM anime WHERE series_name IS NULL ORDER BY id")
+            text("SELECT id, mal_id, anilist_id, title_english, title_romaji, format, season_year FROM anime WHERE series_name IS NULL ORDER BY id")
         ).fetchall()
 
     logger.info(f"Found {len(rows)} anime rows to process.")
@@ -68,10 +68,13 @@ async def run_backfill(dry_run: bool = False, batch_size: int = 50):
         logger.info(f"  [{i+1}/{len(rows)}] Processing '{title}' (mal_id={mal_id})")
 
         try:
-            # 1. Check if ProviderCache or Redis already has relations for this mal_id.
-            #    fetch_anilist_relations is Redis-cached at the 12h level — mining
-            #    existing payloads avoids fresh API calls for most entries.
-            series_name = await derive_series_name(mal_id, title)
+            # 1. Resolve canonical series_name and full chain via AniList relations (Redis-cached).
+            series_name, chain_mal_ids = await resolve_series_chain(
+                mal_id,
+                seed_title=title,
+                seed_format=row.format,
+                seed_year=row.season_year,
+            )
 
             if series_name is None:
                 logger.debug(f"    → Standalone, skipping back-propagation.")
@@ -80,11 +83,6 @@ async def run_backfill(dry_run: bool = False, batch_size: int = 50):
                 continue
 
             logger.info(f"    → Computed series_name: '{series_name}'")
-
-            # 2. Walk the full chain to find all DB members for back-propagation.
-            visited: set[int] = set()
-            chain_nodes = await _walk_chain(mal_id, visited)
-            chain_mal_ids = [mal_id] + [n["mal_id"] for n in chain_nodes if n.get("mal_id")]
 
             if dry_run:
                 logger.info(f"    [DRY-RUN] Would update {len(chain_mal_ids)} anime rows with series_name='{series_name}'")

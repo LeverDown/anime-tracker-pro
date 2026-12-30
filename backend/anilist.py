@@ -502,7 +502,7 @@ async def fetch_anilist_media(media_id, is_mal=True):
         print(f"[AniList media detail ERROR]: {e}")
         return None
 async def fetch_anilist_relations(id_mal):
-    cache_key = f"anilist:relations:{id_mal}"
+    cache_key = f"anilist:relations:v2:{id_mal}"
     cached = await cache.get(cache_key)
     if cached: return cached
 
@@ -521,6 +521,8 @@ async def fetch_anilist_relations(id_mal):
                 romaji
               }
               type
+              format
+              seasonYear
             }
           }
         }
@@ -544,6 +546,8 @@ async def fetch_anilist_relations(id_mal):
                 "relation": edge['relationType'],
                 "idMal": node['idMal'],
                 "type": node['type'].lower(),
+                "format": node.get('format'),
+                "seasonYear": node.get('seasonYear'),
                 "title_english": node['title']['english'] or node['title']['romaji'],
                 "title_romaji": node['title']['romaji']
             })
@@ -763,6 +767,7 @@ async def fetch_anilist_user_list(username: str):
               episodes
               genres
               format
+              seasonYear
             }
           }
         }
@@ -806,7 +811,9 @@ async def fetch_anilist_user_list(username: str):
                     "score": entry['score'],
                     "episodes": media['episodes'],
                     "progress": entry['progress'],
-                    "genres": ", ".join(media['genres'])
+                    "genres": ", ".join(media['genres']),
+                    "season_year": media.get('seasonYear'),
+                    "format": media.get('format')
                 })
         return normalized
     except Exception as e:

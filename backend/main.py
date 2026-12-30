@@ -574,6 +574,15 @@ async def save_collection(data: AnimeSave, request: Request, current_user: str =
     db.save_anime_to_db(data.username, data.anime_id, data.title, high_res_url,
                         data.status, data.score, data.episodes, data.genres,
                         data.coop_friend_username, data.drop_reason, data.idMal)
+    try:
+        from core.series_grouper import enrich_anime_series
+        await asyncio.wait_for(
+            enrich_anime_series(data.anime_id, data.idMal, data.title),
+            timeout=5.0,
+        )
+    except Exception as enrich_err:
+        print(f"[Collection] Series enrichment skipped for {data.anime_id}: {enrich_err}")
+
     await request.app.state.arq_pool.enqueue_job(
         'compute_user_genre_weights',
         data.username,

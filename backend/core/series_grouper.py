@@ -47,7 +47,11 @@ def _longest_common_prefix(a: str, b: str) -> str:
     b_words = b.split()
     common = []
     for wa, wb in zip(a_words, b_words):
-        if wa == wb:
+        ca = wa.rstrip(":-?!.,")
+        cb = wb.rstrip(":-?!.,")
+        if ca and ca == cb:
+            common.append(ca)
+        elif wa == wb:
             common.append(wa)
         else:
             break
@@ -133,13 +137,67 @@ async def _walk_chain(
             continue
 
         title = edge.get("title_english") or edge.get("title_romaji") or ""
-        members.append({"mal_id": node_mal_id, "title": title})
+        members.append({
+            "mal_id": node_mal_id,
+            "title": title,
+            "season_year": edge.get("seasonYear"),
+        })
         members.extend(await _walk_chain(node_mal_id, visited, depth + 1))
 
     return members
 
 
-async def derive_series_name(mal_id: int, seed_title: str = "") -> Optional[str]:
+async def resolve_series_chain(
+    mal_id: int,
+    seed_title: str = "",
+    seed_format: Optional[str] = None,
+    seed_year: Optional[int] = None,
+) -> tuple[Optional[str], list[int]]:
+    """
+    Resolve the canonical series_name and all stackable MAL IDs for a franchise.
+
+    Walks AniList relations once, filters to TV/TV_SHORT, sorts chronologically
+    so canonical naming is deterministic regardless of entry point, and caches
+    both the resolved name and member MAL IDs in Redis.
+    """
+    if seed_format and seed_format.upper() not in STACKABLE_FORMATS:
+        return None, []
+
+    redis_key = f"series_name:v3:{mal_id}"
+    cached = await cache.get(redis_key)
+    if cached is not None:
+        if cached == "__STANDALONE__":
+            return None, []
+        if isinstance(cached, dict):
+            return cached.get("series_name"), cached.get("chain_mal_ids", [])
+
+    visited: set[int] = set()
+    chain = [{"mal_id": mal_id, "title": seed_title, "season_year": seed_year}]
+    chain.extend(await _walk_chain(mal_id, visited))
+
+    if len(chain) <= 1:
+        await cache.set(redis_key, "__STANDALONE__", ttl=86400)
+        return None, []
+
+    # Sort earliest-first so fallback/prefix calculation is identical from any season
+    ordered = sorted(chain, key=lambda m: (m.get("season_year") or 9999, m["mal_id"]))
+    all_titles = [m["title"] for m in ordered if m.get("title")]
+    canonical = _compute_canonical_name(all_titles)
+
+    if not canonical:
+        await cache.set(redis_key, "__STANDALONE__", ttl=86400)
+        return None, []
+
+    chain_ids = list(dict.fromkeys(m["mal_id"] for m in ordered if m.get("mal_id")))
+    await cache.set(redis_key, {"series_name": canonical, "chain_mal_ids": chain_ids}, ttl=86400)
+    return canonical, chain_ids
+
+
+async def derive_series_name(
+    mal_id: int,
+    seed_title: str = "",
+    seed_format: Optional[str] = None,
+) -> Optional[str]:
     """
     Public API: derive the canonical series_name for an anime by MAL ID.
 
@@ -147,37 +205,9 @@ async def derive_series_name(mal_id: int, seed_title: str = "") -> Optional[str]
     PARENT edges), filters to TV/TV_SHORT only, and returns the best common
     name for the franchise. If the anime is a standalone (no stackable
     relations), returns None.
-
-    Args:
-        mal_id: MAL ID of the anime to resolve.
-        seed_title: Original title of the anime (for canonical prefixing).
-
-    Returns:
-        Canonical series name string, or None for standalones.
     """
-    redis_key = f"series_name:{mal_id}"
-    cached = await cache.get(redis_key)
-    if cached is not None:
-        return cached if cached != "__STANDALONE__" else None
-
-    visited: set[int] = set()
-    chain = [{"mal_id": mal_id, "title": seed_title}]  # seed
-    chain.extend(await _walk_chain(mal_id, visited))
-
-    if len(chain) <= 1:
-        # No stackable relations found — standalone
-        await cache.set(redis_key, "__STANDALONE__", ttl=86400)  # 24h
-        return None
-
-    all_titles = [m["title"] for m in chain if m.get("title")]
-    canonical = _compute_canonical_name(all_titles)
-
-    if not canonical:
-        await cache.set(redis_key, "__STANDALONE__", ttl=86400)
-        return None
-
-    await cache.set(redis_key, canonical, ttl=86400)  # 24h TTL
-    return canonical
+    series_name, _ = await resolve_series_chain(mal_id, seed_title=seed_title, seed_format=seed_format)
+    return series_name
 
 
 def backpropagate_series_name(
@@ -211,3 +241,80 @@ def backpropagate_series_name(
         {"series_name": series_name, "ids": chain_mal_ids},
     )
     return result.rowcount
+
+
+async def enrich_anime_series(
+    anime_id: int,
+    mal_id: Optional[int] = None,
+    title: str = "",
+) -> Optional[str]:
+    """
+    Ensure an Anime row has season_year, format, and graph-derived series_name.
+    Safe to run inline on POST /api/collection: returns early if already enriched.
+    """
+    from database import get_db, Anime
+    from anilist import fetch_anilist_media
+
+    with get_db() as session:
+        anime = session.query(Anime).filter(
+            (Anime.anilist_id == anime_id) | (Anime.mal_id == (mal_id or anime_id))
+        ).first()
+        if not anime:
+            return None
+
+        if anime.series_name and anime.season_year and anime.format:
+            return anime.series_name
+
+        lookup_mal = anime.mal_id or mal_id
+        media = await fetch_anilist_media(
+            lookup_mal if lookup_mal else anime_id,
+            is_mal=bool(lookup_mal),
+        )
+        if not media:
+            return anime.series_name
+
+        effective_mal_id = lookup_mal or media.get("idMal")
+        media_format = anime.format or media.get("type")
+        season_year = anime.season_year or media.get("year")
+        seed_title = (
+            media.get("title_english")
+            or media.get("title_romaji")
+            or title
+            or anime.title_english
+            or anime.title_romaji
+            or ""
+        )
+
+        if effective_mal_id and not anime.mal_id:
+            collision = session.query(Anime).filter(
+                Anime.mal_id == effective_mal_id,
+                Anime.id != anime.id,
+            ).first()
+            if not collision:
+                anime.mal_id = effective_mal_id
+
+        if media_format and not anime.format:
+            anime.format = media_format
+        if season_year and not anime.season_year:
+            anime.season_year = season_year
+        if media.get("title_english") and not anime.title_english:
+            anime.title_english = media["title_english"]
+        if media.get("title_romaji") and not anime.title_romaji:
+            anime.title_romaji = media["title_romaji"]
+        if media.get("title_native") and not anime.title_native:
+            anime.title_native = media["title_native"]
+
+        if effective_mal_id and not anime.series_name:
+            series_name, chain_ids = await resolve_series_chain(
+                effective_mal_id,
+                seed_title=seed_title,
+                seed_format=media_format,
+                seed_year=season_year,
+            )
+            if series_name:
+                anime.series_name = series_name
+                if chain_ids:
+                    backpropagate_series_name(session, chain_ids, series_name)
+
+        session.commit()
+        return anime.series_name

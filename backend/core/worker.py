@@ -59,7 +59,11 @@ async def fetch_missing_metadata(ctx, username: str):
                 FROM anime a
                 JOIN user_anime_list ual ON a.id = ual.anime_id
                 WHERE LOWER(ual.user_id) = LOWER(:user_id)
-                AND (a.image_url = '' OR a.image_url IS NULL)
+                AND (
+                    a.image_url = '' OR a.image_url IS NULL
+                    OR a.season_year IS NULL
+                    OR (a.mal_id IS NOT NULL AND a.series_name IS NULL)
+                )
                 AND (a.last_sync_attempt IS NULL OR a.last_sync_attempt < NOW() - INTERVAL '7 days')
             """)
             missing_items = session.execute(query, {'user_id': username}).fetchall()
@@ -78,11 +82,13 @@ async def fetch_missing_metadata(ctx, username: str):
                     genres          = COALESCE(CAST(:genres AS JSON), genres),
                     episodes        = COALESCE(:episodes, episodes),
                     anilist_id      = COALESCE(:anilist_id, anilist_id),
+                    format          = COALESCE(:format, format),
                     title_english   = COALESCE(:title_english, title_english),
                     title_romaji    = COALESCE(:title_romaji, title_romaji),
                     title_native    = COALESCE(:title_native, title_native),
                     title_sort      = COALESCE(:title_sort, title_sort),
                     season_year     = COALESCE(:season_year, season_year),
+                    series_name     = COALESCE(:series_name, series_name),
                     last_sync_attempt = :last_sync
                 WHERE id = :uuid
             """)
@@ -94,6 +100,8 @@ async def fetch_missing_metadata(ctx, username: str):
                 fetched_anilist_id = None
                 episodes = None
                 season_year = None
+                media_format = None
+                resolved_series_name = None
                 title_english = None
                 title_native = None
                 title_sort = None
@@ -110,6 +118,7 @@ async def fetch_missing_metadata(ctx, username: str):
                         fetched_anilist_id = best_match.get('idAniList')
                         episodes = best_match.get('episodes')
                         season_year = best_match.get('year')
+                        media_format = best_match.get('type')
                         title_english = best_match.get('title_english')
                         title_native = best_match.get('title_native')
                         if title_english or best_match.get('title_romaji'):
@@ -117,18 +126,25 @@ async def fetch_missing_metadata(ctx, username: str):
                             title_sort = compute_sort_title(title_english or best_match.get('title_romaji'))
 
                         # Derive and back-propagate series_name via relation graph
-                        if mal_id:
+                        effective_mal_id = mal_id or best_match.get('idMal')
+                        if effective_mal_id:
                             try:
-                                from core.series_grouper import derive_series_name, backpropagate_series_name, _walk_chain
-                                s_name = await derive_series_name(mal_id)
-                                if s_name:
-                                    visited: set[int] = set()
-                                    chain_nodes = await _walk_chain(mal_id, visited)
-                                    chain_ids = [mal_id] + [n['mal_id'] for n in chain_nodes if n.get('mal_id')]
+                                from core.series_grouper import resolve_series_chain, backpropagate_series_name
+                                seed_title = title_english or best_match.get('title_romaji') or title_romaji or ''
+                                resolved_series_name, chain_ids = await resolve_series_chain(
+                                    effective_mal_id,
+                                    seed_title=seed_title,
+                                    seed_format=media_format,
+                                    seed_year=season_year,
+                                )
+                                if resolved_series_name and chain_ids:
                                     with session.begin_nested():
-                                        backpropagate_series_name(session, chain_ids, s_name)
+                                        backpropagate_series_name(session, chain_ids, resolved_series_name)
                             except Exception as sg_err:
                                 print(f"[Job {job_id}] series_grouper failed for {title_romaji}: {sg_err}")
+
+                        # Mark sync attempt so standalones (series_name IS NULL) are not re-polled for 7 days
+                        last_sync = datetime.utcnow()
                     else:
                         # 2. Jikan Fallback if AniList fails
                         try:
@@ -160,11 +176,13 @@ async def fetch_missing_metadata(ctx, username: str):
                             "genres":       genres_json,
                             "episodes":     episodes,
                             "anilist_id":   fetched_anilist_id,
+                            "format":       media_format,
                             "title_english": title_english,
                             "title_romaji":  title_romaji,
                             "title_native":  title_native,
                             "title_sort":    title_sort,
                             "season_year":   season_year,
+                            "series_name":   resolved_series_name,
                             "last_sync":     last_sync,
                             "uuid":          anime_uuid,
                         })

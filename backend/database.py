@@ -333,7 +333,8 @@ def get_user_anime(username, status_filter):
             UserAnimeList.score_story,
             UserAnimeList.score_art,
             UserAnimeList.score_sound,
-            Anime.series_name,
+            UserAnimeList.series_name.label("user_series_name"),
+            Anime.series_name.label("anime_series_name"),
             Anime.anilist_id,
             Anime.mal_id,
             Anime.genres,
@@ -379,6 +380,12 @@ def get_user_anime(username, status_filter):
                 pref
             ) or row.title_romaji or ""
 
+            resolved_series = (
+                row.user_series_name.strip()
+                if isinstance(row.user_series_name, str) and row.user_series_name.strip()
+                else row.anime_series_name
+            )
+
             output.append(AnimeListEntry(
                 username=row.user_id,
                 anime_id=aid,
@@ -399,7 +406,7 @@ def get_user_anime(username, status_filter):
                 score_story=row.score_story,
                 score_art=row.score_art,
                 score_sound=row.score_sound,
-                series_name=row.series_name,
+                series_name=resolved_series,
                 season_year=row.season_year
             ))
         return output
@@ -455,7 +462,11 @@ def set_series_name(username, anime_id, series_name):
     with get_db() as session:
         anime_uuid = resolve_anime_uuid(session, anime_id)
         if anime_uuid:
-            session.query(UserAnimeList).filter(func.lower(UserAnimeList.user_id) == func.lower(username), UserAnimeList.anime_id == anime_uuid).update({"series_name": series_name})
+            normalized = series_name.strip() if isinstance(series_name, str) and series_name.strip() else None
+            session.query(UserAnimeList).filter(
+                func.lower(UserAnimeList.user_id) == func.lower(username),
+                UserAnimeList.anime_id == anime_uuid
+            ).update({"series_name": normalized})
             session.commit()
 
 
@@ -622,19 +633,23 @@ def batch_import_anime(username, data_list):
                 "title_sort": title_sort_val,   # Phase 6: stable sort key
                 "image_url": item.get('image_url', ''),
                 "episodes": item.get('episodes', 0),
+                "format": item.get('format'),
+                "season_year": item.get('season_year'),
                 "status": "FINISHED"
             })
 
         if anime_params:
             session.execute(text("""
-                INSERT INTO anime (id, mal_id, anilist_id, title_english, title_romaji, title_native, title_sort, image_url, episodes, status)
-                VALUES (:id, :mal_id, :anilist_id, :title_english, :title_romaji, :title_native, :title_sort, :image_url, :episodes, :status)
+                INSERT INTO anime (id, mal_id, anilist_id, title_english, title_romaji, title_native, title_sort, image_url, episodes, format, season_year, status)
+                VALUES (:id, :mal_id, :anilist_id, :title_english, :title_romaji, :title_native, :title_sort, :image_url, :episodes, :format, :season_year, :status)
                 ON CONFLICT (mal_id) DO UPDATE SET
                     title_english = COALESCE(EXCLUDED.title_english, anime.title_english),
                     title_romaji  = COALESCE(EXCLUDED.title_romaji, anime.title_romaji),
                     title_native  = COALESCE(EXCLUDED.title_native, anime.title_native),
                     title_sort    = COALESCE(EXCLUDED.title_sort, anime.title_sort),
                     anilist_id    = COALESCE(EXCLUDED.anilist_id, anime.anilist_id),
+                    format        = COALESCE(EXCLUDED.format, anime.format),
+                    season_year   = COALESCE(EXCLUDED.season_year, anime.season_year),
                     episodes      = GREATEST(anime.episodes, EXCLUDED.episodes)
             """), anime_params)
             
