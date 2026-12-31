@@ -5,6 +5,7 @@ import httpx
 import asyncio
 import logging
 from datetime import datetime, timedelta
+from typing import Optional
 
 from utils.cache_manager import cache
 from utils.schedule_utils import (
