@@ -9,16 +9,25 @@ DEGRADATION_ALERT warnings when a single endpoint exceeds 10 fallbacks in 5 minu
 """
 
 import logging
+import os
+import tempfile
 import threading
 from collections import deque, defaultdict
 from datetime import datetime, timezone
 from typing import Optional
 
+_FALLBACK_LOG_PATH = (os.getenv("FALLBACK_LOG_PATH") or "").strip() or os.path.join(
+    tempfile.gettempdir(), "fallback_events.log"
+)
+
 # ── Dedicated fallback log (separate from general app logs) ──────────────────
 _fallback_log = logging.getLogger("fallback_events")
 
 if not _fallback_log.handlers:
-    _handler = logging.FileHandler("fallback_events.log", encoding="utf-8")
+    try:
+        _handler: logging.Handler = logging.FileHandler(_FALLBACK_LOG_PATH, encoding="utf-8")
+    except OSError:
+        _handler = logging.StreamHandler()
     _handler.setFormatter(
         logging.Formatter("%(asctime)s %(levelname)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%SZ")
     )
@@ -130,7 +139,7 @@ def parse_fallback_log_last_hour() -> dict:
     total = 0
     breakdown: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
 
-    log_path = "fallback_events.log"
+    log_path = _FALLBACK_LOG_PATH
     if not os.path.exists(log_path):
         return {"total": 0, "breakdown": {}}
 

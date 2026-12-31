@@ -158,3 +158,22 @@ def test_worker_jobs_include_job_id_in_json_logs_and_redact_username():
     assert len(job_logs) >= 2
     assert all(entry["level"] == "INFO" for entry in job_logs)
     assert "PrivateWorkerUser" not in json.dumps(job_logs)
+
+
+def test_fallback_logger_handles_unwritable_log_path_without_crashing(monkeypatch):
+    import importlib
+    import logging
+    import utils.fallback_logger as fallback_logger
+
+    fallback_logger._fallback_log.handlers.clear()
+    monkeypatch.setattr(logging, "FileHandler", lambda *args, **kwargs: (_ for _ in ()).throw(PermissionError("denied")))
+
+    reloaded = importlib.reload(fallback_logger)
+    try:
+        assert reloaded._fallback_log.handlers
+        assert isinstance(reloaded._fallback_log.handlers[0], logging.StreamHandler)
+        assert "fallback_events.log" in reloaded._FALLBACK_LOG_PATH
+    finally:
+        reloaded._fallback_log.handlers.clear()
+        monkeypatch.undo()
+        importlib.reload(reloaded)
