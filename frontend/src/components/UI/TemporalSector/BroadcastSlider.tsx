@@ -48,7 +48,7 @@ export const BroadcastSlider: React.FC<BroadcastSliderProps> = ({
       display: 'flex',
       gap: '4px',
       position: 'relative',
-      overflow: 'hidden',
+      overflow: 'visible',
     }}>
       <AnimatePresence mode="wait" custom={direction}>
         <motion.div
@@ -60,6 +60,7 @@ export const BroadcastSlider: React.FC<BroadcastSliderProps> = ({
           exit="exit"
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             width: '100%',
             gap: '4px',
           }}
@@ -70,12 +71,15 @@ export const BroadcastSlider: React.FC<BroadcastSliderProps> = ({
             const shortName = day.substring(0, 3).toUpperCase();
             
             return (
-              <div
+              <button
                 key={day}
+                type="button"
+                aria-pressed={isActive}
                 onClick={() => onDayChange(day)}
                 style={{
-                  flex: 1,
-                  padding: '9px 4px',
+                  flex: '1 1 88px',
+                  minHeight: '44px',
+                  padding: '8px 6px',
                   textAlign: 'center',
                   border: '1px solid transparent',
                   borderRadius: 0,
@@ -88,9 +92,9 @@ export const BroadcastSlider: React.FC<BroadcastSliderProps> = ({
               >
                 <span style={{
                   fontFamily: 'var(--font-mono)',
-                  fontSize: '13px',
+                  fontSize: '12px',
                   fontWeight: 950,
-                  letterSpacing: '0.08em',
+                  letterSpacing: '0.06em',
                   textTransform: 'uppercase',
                   color: isActive ? 'var(--sector-label-active)' : 'var(--sector-label-inactive)',
                   display: 'flex',
@@ -143,7 +147,7 @@ export const BroadcastSlider: React.FC<BroadcastSliderProps> = ({
                     transition={{ duration: dur(0.2), ease: 'easeOut' }}
                   />
                 )}
-              </div>
+              </button>
             );
           })}
         </motion.div>

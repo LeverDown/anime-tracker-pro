@@ -1,14 +1,21 @@
-import { useState, useCallback, useSyncExternalStore } from 'react';
+import { useState, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useUpdateWatchRate } from '@/hooks/useBacklog';
 
-const STORAGE_KEY = 'anihub-watch-rate';
+const STORAGE_PREFIX = 'anihub-watch-rate:';
 const DEFAULT_RATE = 3;
+const DEBOUNCE_MS = 350;
 
 const emptySubscribe = () => () => {};
 
-function getLocalWatchRateSnapshot(): number | null {
+function getStorageKey(username?: string | null): string | null {
+  const normalized = username?.trim().toLowerCase();
+  return normalized ? `${STORAGE_PREFIX}${normalized}` : null;
+}
+
+function getLocalWatchRateSnapshot(storageKey: string | null): number | null {
+  if (!storageKey || typeof window === 'undefined') return null;
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(storageKey);
     if (!stored) return null;
     const parsed = parseInt(stored, 10);
     return Number.isFinite(parsed) ? Math.max(1, Math.min(50, parsed)) : null;
@@ -21,28 +28,76 @@ function getServerSnapshot(): number | null {
   return null;
 }
 
-export function useWatchRate(serverRate?: number) {
+export function useWatchRate(serverRate?: number, username?: string | null) {
+  const normalizedUser = username?.trim().toLowerCase() || '';
+  const storageKey = getStorageKey(normalizedUser);
   const hydratedLocalRate = useSyncExternalStore(
     emptySubscribe,
-    getLocalWatchRateSnapshot,
+    () => getLocalWatchRateSnapshot(storageKey),
     getServerSnapshot
   );
-  const [overrideRate, setOverrideRate] = useState<number | null>(null);
+  const [pendingEdit, setPendingEdit] = useState<{ username: string; rate: number } | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { mutate: syncToServer } = useUpdateWatchRate();
 
-  const watchRate = overrideRate ?? hydratedLocalRate ?? serverRate ?? DEFAULT_RATE;
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [normalizedUser]);
+
+  // Server value is authoritative; user-scoped localStorage is only a pre-fetch fallback.
+  const activePending = pendingEdit && pendingEdit.username === normalizedUser ? pendingEdit.rate : null;
+  const authoritativeServerRate =
+    typeof serverRate === 'number' && Number.isFinite(serverRate)
+      ? Math.max(1, Math.min(50, Math.round(serverRate)))
+      : undefined;
+
+  const watchRate = activePending ?? authoritativeServerRate ?? hydratedLocalRate ?? DEFAULT_RATE;
 
   const setWatchRate = useCallback((rate: number) => {
-    const clamped = Math.max(1, Math.min(50, rate));
-    setOverrideRate(clamped);
-    if (typeof window !== 'undefined') {
+    if (!Number.isFinite(rate)) return;
+    const clamped = Math.max(1, Math.min(50, Math.round(rate)));
+    setPendingEdit({ username: normalizedUser, rate: clamped });
+
+    if (storageKey && typeof window !== 'undefined') {
       try {
-        localStorage.setItem(STORAGE_KEY, String(clamped)); // optimistic local
+        localStorage.setItem(storageKey, String(clamped));
       } catch {}
     }
-    syncToServer(clamped);                               // async server sync
-  }, [syncToServer]);
+
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      syncToServer(clamped, {
+        onSuccess: () => {
+          setPendingEdit((curr) =>
+            curr && curr.username === normalizedUser && curr.rate === clamped ? null : curr
+          );
+        },
+        onError: () => {
+          setPendingEdit((curr) =>
+            curr && curr.username === normalizedUser && curr.rate === clamped ? null : curr
+          );
+          if (storageKey && typeof window !== 'undefined') {
+            try {
+              if (authoritativeServerRate !== undefined) {
+                localStorage.setItem(storageKey, String(authoritativeServerRate));
+              } else {
+                localStorage.removeItem(storageKey);
+              }
+            } catch {}
+          }
+        },
+      });
+    }, DEBOUNCE_MS);
+  }, [authoritativeServerRate, normalizedUser, storageKey, syncToServer]);
 
   return { watchRate, setWatchRate };
 }

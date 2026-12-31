@@ -8,11 +8,12 @@ from alembic import context
 # Add the backend directory to sys.path so we can import database
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from database import Base
 from dotenv import load_dotenv
 
-# Load .env from backend directory
+# Load .env before importing database/settings so local alembic invocations pick it up
 load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.env'))
+
+from database import Base
 
 # Initialize Sentry for migrations tracking
 sentry_dsn = os.getenv("SENTRY_DSN")

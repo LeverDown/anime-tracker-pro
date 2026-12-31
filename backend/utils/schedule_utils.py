@@ -21,6 +21,13 @@ from zoneinfo import ZoneInfo
 from utils.title_utils import compute_sort_title
 
 
+class UpstreamProviderError(Exception):
+    def __init__(self, message: str = "Upstream metadata provider unavailable.", provider: str | None = None, status_code: int = 503):
+        super().__init__(message)
+        self.provider = provider
+        self.status_code = status_code
+
+
 class AniListFetchError(Exception):
     def __init__(self, message, status_code=None):
         super().__init__(message)
@@ -33,9 +40,9 @@ class JikanFetchError(Exception):
         self.status_code = status_code
 
 
-class ScheduleFetchError(Exception):
+class ScheduleFetchError(UpstreamProviderError):
     def __init__(self, message):
-        super().__init__(message)
+        super().__init__(message, provider="schedule", status_code=503)
 
 
 def get_utc_window(day_name: str, user_timezone: str) -> tuple[int, int]:

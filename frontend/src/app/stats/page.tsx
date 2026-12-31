@@ -28,6 +28,7 @@ const STATUS_ORDER = ['Watching', 'Completed', 'Plan to Watch', 'On Hold', 'Drop
 export default function StatsPage(): JSX.Element {
   const auth = useContext(AuthContext);
   const user = auth?.user;
+  const authLoading = auth?.loading ?? true;
   const mounted = useMounted();
 
   const { data: stats, isPending: loading } = useUserStats(user);
@@ -105,7 +106,7 @@ ${genreData.map(([genre, count]) => `> ${genre.padEnd(20)} | ${count} TITLES (${
   const hoursWatched = Math.floor((stats?.total_episodes || 0) * 23 / 60);
   const daysWatched  = ((stats?.total_episodes || 0) * 23 / 60 / 24).toFixed(1);
 
-  if (!mounted) return <div className={styles.skeletonCard} />;
+  if (!mounted || authLoading) return <div className={styles.skeletonCard} />;
   if (!user)    return <div className={styles.emptyState}><p className={styles.emptyText}>PLEASE INITIALIZE SESSION TO VIEW ANALYTICS.</p></div>;
 
   return (

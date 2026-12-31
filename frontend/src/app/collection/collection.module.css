@@ -313,6 +313,17 @@
   text-shadow: 0 2px 10px rgba(0,0,0,0.5);
 }
 
+.seriesTitleLink {
+  display: block;
+  text-decoration: none;
+  pointer-events: auto;
+}
+
+.seriesTitleLink:hover,
+.seriesTitleLink:focus-visible {
+  color: var(--primary-color);
+}
+
 .cardMetadata {
   display: flex;
   justify-content: space-between;
@@ -429,7 +440,11 @@
   width: 100%;
   height: 2px;
   background: var(--hud-footer-border);
-  outline: none;
+}
+
+.episodeSlider:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 4px;
 }
 
 .episodeSlider::-webkit-slider-thumb {
@@ -507,6 +522,13 @@
   justify-content: space-between;
   align-items: center;
   margin-right: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.dropdownItemContent:hover,
+.dropdownItemContent:focus-visible {
+  color: var(--primary-color);
 }
 
 .purgeSeason {
@@ -759,6 +781,12 @@
 }
 
 /* ── SORT button + dropdown ────────────────────────────────────────── */
+.sortWrapper {
+  position: relative;
+  display: flex;
+  align-self: stretch;
+}
+
 .sortBtn {
   display: flex;
   align-items: center;
@@ -860,9 +888,19 @@
   align-items: center;
   gap: 0;
   background: var(--hud-topbar-bg);
-  cursor: pointer;
   border-left: 2px solid transparent;
   transition: all 120ms;
+}
+
+.listRowLink {
+  display: contents;
+  color: inherit;
+  text-decoration: none;
+}
+
+.listRowLink:focus-visible .listTitle,
+.listRowLink:hover .listTitle {
+  color: var(--primary-color);
 }
 
 .listRow:hover {
@@ -969,5 +1007,264 @@
 .listDelete:hover {
   background: rgba(239, 68, 68, 0.12);
   color: #ef4444;
+}
+
+.syncModalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(5, 8, 15, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.syncModal {
+  width: 100%;
+  max-width: 440px;
+  background: var(--bg-deep);
+  border: 1px solid var(--primary-color);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.syncModalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--primary-color);
+  letter-spacing: 0.1em;
+  border-bottom: 1px solid var(--hud-footer-border);
+  padding-bottom: 10px;
+}
+
+.syncForm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.syncLabel {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--text-dim);
+  letter-spacing: 0.08em;
+}
+
+.syncInputRow {
+  display: flex;
+  gap: 8px;
+}
+
+.syncInput {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--packet-bg);
+  border: 1px solid var(--hud-footer-border);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: none;
+}
+
+.syncInput:focus {
+  border-color: var(--primary-color);
+}
+
+.syncError {
+  padding: 8px 10px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.1);
+  color: #fecaca;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.syncPreviewCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid var(--hud-footer-border);
+  background: var(--packet-bg);
+}
+
+.syncAvatar {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border: 1px solid var(--primary-color);
+}
+
+.syncPreviewMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.syncPreviewName {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--text-main);
+}
+
+.syncPreviewStats {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.syncJobBox {
+  padding: 10px;
+  border: 1px solid var(--hud-footer-border);
+  background: var(--packet-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.syncJobStatus {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--accent-cyan);
+}
+
+.syncJobDetails {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.syncModalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+@media (max-width: 900px) {
+  .searchRow {
+    height: auto;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .searchCountBadge {
+    min-height: 44px;
+  }
+
+  .searchInputWrapper {
+    flex: 1 1 160px;
+    min-height: 44px;
+    border-right: none;
+  }
+
+  .actionGroup {
+    width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-left: 0;
+    border-top: 1px solid var(--hud-footer-border);
+  }
+
+  .sortWrapper {
+    align-self: auto;
+    flex: 1 1 auto;
+  }
+
+  .viewToggle {
+    flex: 1 1 auto;
+    height: 44px;
+  }
+
+  .toolbarBtn,
+  .sortBtn,
+  .viewToggleBtn {
+    height: 44px;
+    min-height: 44px;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .header {
+    padding: 12px;
+    margin-bottom: var(--space-4);
+  }
+
+  .topRow {
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .title {
+    font-size: 18px;
+  }
+
+  .statusButton {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .collectionGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .purgeButton,
+  .purgeSeason,
+  .searchClear {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .stackIndicator {
+    min-height: 44px;
+    padding: 4px 10px;
+  }
+
+  .listDelete {
+    width: 44px;
+    min-height: 44px;
+    border-left: none;
+  }
+
+  .episodeSlider::-webkit-slider-thumb,
+  .episodeSlider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  .listRow {
+    grid-template-columns: 48px 1fr auto 44px;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .listMeta {
+    padding: 0 6px;
+  }
+
+  .listProgress {
+    grid-column: 1 / -1;
+    padding: 4px 0 0;
+  }
+
+  .emptyState {
+    padding: 48px 16px;
+  }
 }
 

@@ -102,3 +102,139 @@
   animation: blink 1.2s step-end infinite;
   color: var(--s-accent);
 }
+
+.sidebar {
+  width: 200px;
+  flex-shrink: 0;
+  background: var(--s-bg2);
+  border-right: 1px solid var(--s-border);
+  padding: 12px 0;
+  overflow-y: auto;
+}
+
+.sidebarGroupLabel {
+  padding: 10px 16px 4px;
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  color: var(--s-text-lo);
+  text-transform: uppercase;
+}
+
+.sidebarGroupGap {
+  margin-top: 12px;
+}
+
+.sidebarItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--s-text-md);
+  border: none;
+  border-left: 2px solid transparent;
+  background: transparent;
+  transition: all 0.1s;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
+.sidebarItem:hover {
+  color: var(--s-text-hi);
+  background: rgba(255, 45, 85, 0.04);
+}
+
+.sidebarItemActive {
+  color: var(--s-accent);
+  border-left-color: var(--s-accent);
+  background: var(--s-accent-dim);
+}
+
+.sidebarMeta {
+  margin: 16px;
+  border-top: 1px solid var(--s-border);
+  padding-top: 12px;
+}
+
+.presetGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.identityStatsGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--s-grid-gap);
+  margin-bottom: 14px;
+}
+
+@media (max-width: 1100px) {
+  .grid3 {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .layout {
+    flex-direction: column;
+    height: auto;
+    overflow: visible;
+  }
+
+  .sidebar {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    border-right: none;
+    border-bottom: 1px solid var(--s-border);
+    padding: 4px 8px;
+    gap: 4px;
+  }
+
+  .sidebarGroupLabel,
+  .sidebarMeta {
+    display: none;
+  }
+
+  .sidebarItem {
+    width: auto;
+    min-height: 44px;
+    padding: 8px 12px;
+    white-space: nowrap;
+    border-left: none;
+    border-bottom: 2px solid transparent;
+    flex-shrink: 0;
+  }
+
+  .sidebarItemActive {
+    border-left-color: transparent;
+    border-bottom-color: var(--s-accent);
+  }
+}
+
+@media (max-width: 768px) {
+  .main {
+    padding: 12px;
+  }
+
+  .grid2,
+  .grid3 {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .presetGrid,
+  .identityStatsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

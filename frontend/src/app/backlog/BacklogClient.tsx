@@ -1,6 +1,8 @@
 'use client';
 
+import { useContext } from 'react';
 import { useRouter } from 'next/navigation';
+import { AuthContext } from '@/app/AuthContext';
 import { useBacklogList, useUserPreferences, useUpdateAnimeStatus } from '@/hooks/useBacklog';
 import { useBacklogStats } from '@/hooks/useBacklogStats';
 import { useBacklogFilter } from '@/hooks/useBacklogFilter';
@@ -17,6 +19,8 @@ import styles from './backlog.module.css';
 
 export function BacklogClient() {
   const router = useRouter();
+  const auth = useContext(AuthContext);
+  const authLoading = auth?.loading ?? true;
 
   // ── Data fetching ──────────────────────────────────────
   const { data: entries = [], isLoading, isError } = useBacklogList();
@@ -24,7 +28,7 @@ export function BacklogClient() {
   const { mutate: updateStatus } = useUpdateAnimeStatus();
 
   // ── Local interactive state ────────────────────────────
-  const { watchRate, setWatchRate } = useWatchRate(prefs?.watchRatePerDay);
+  const { watchRate, setWatchRate } = useWatchRate(prefs?.watchRatePerDay, auth?.user);
   const stats = useBacklogStats(entries, watchRate);
   const {
     sortMode, setSortMode,
@@ -53,10 +57,21 @@ export function BacklogClient() {
   }
 
   // ── Loading & Error states ─────────────────────────────
-  if (isLoading) {
+  if (authLoading || isLoading) {
     return (
       <>
         <BacklogSkeleton />
+        <HUDFooter section="BACKLOG" count={0} />
+      </>
+    );
+  }
+
+  if (!auth?.user) {
+    return (
+      <>
+        <div style={{ padding: '48px', fontFamily: 'var(--font-mono)', fontSize: '12px' }}>
+          PLEASE INITIALIZE SESSION TO ACCESS BACKLOG.
+        </div>
         <HUDFooter section="BACKLOG" count={0} />
       </>
     );

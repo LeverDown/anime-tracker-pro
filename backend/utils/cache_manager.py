@@ -5,16 +5,23 @@ from typing import Any, Optional
 from urllib.parse import urlparse
 import redis
 import redis.asyncio as aioredis
+from core.settings import get_settings
 
 logger = logging.getLogger(__name__)
+
+
+class CacheUnavailableError(RuntimeError):
+    """Raised when Redis cannot be reached for a fail-closed security operation."""
+    pass
+
 
 class CacheManager:
     def __init__(self, host=None, port=None, db=0, default_ttl=3600):
         self.default_ttl = default_ttl
         self.use_redis = True # Kept for backwards compatibility if referenced elsewhere
         
-        # Resolve Redis address (supports auth credentials, db index, and rediss:// TLS)
-        redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+        # Resolve Redis URL strictly from validated application settings (never silent localhost)
+        redis_url = get_settings().redis_url
 
         try:
             url = urlparse(redis_url)
@@ -71,20 +78,36 @@ class CacheManager:
 
     # ── Sync Shim for Threadpool Calls ────────────────────────────────────────
 
-    def get_sync(self, key: str) -> Optional[Any]:
+    def get_sync(self, key: str, *, raise_on_error: bool = False) -> Optional[Any]:
         try:
             data = self.redis_sync_client.get(key)
             return json.loads(data) if data else None
         except Exception as e:
             logger.error(f"Redis Sync GET Error: {e}")
+            if raise_on_error:
+                raise CacheUnavailableError(f"Redis unavailable during read: {e}") from e
             return None
 
-    def set_sync(self, key: str, value: Any, ttl: Optional[int] = None):
+    def set_sync(self, key: str, value: Any, ttl: Optional[int] = None, *, raise_on_error: bool = False) -> bool:
         ttl = ttl if ttl is not None else self.default_ttl
         try:
-            self.redis_sync_client.setex(key, ttl, json.dumps(value))
+            self.redis_sync_client.setex(key, max(1, int(ttl)), json.dumps(value))
+            return True
         except Exception as e:
             logger.error(f"Redis Sync SET Error: {e}")
+            if raise_on_error:
+                raise CacheUnavailableError(f"Redis unavailable during write: {e}") from e
+            return False
+
+    def set_if_absent_sync(self, key: str, value: Any, ttl: int, *, raise_on_error: bool = True) -> bool:
+        """Atomically set key with NX+EX. Returns True if newly set, False if already present."""
+        try:
+            return bool(self.redis_sync_client.set(key, json.dumps(value), nx=True, ex=max(1, int(ttl))))
+        except Exception as e:
+            logger.error(f"Redis Sync SETNX Error: {e}")
+            if raise_on_error:
+                raise CacheUnavailableError(f"Redis unavailable during atomic claim: {e}") from e
+            return False
 
     def delete_sync(self, key: str):
         try:

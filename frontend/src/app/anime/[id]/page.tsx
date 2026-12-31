@@ -2,8 +2,9 @@
 import React, { useState, useEffect, useContext, useRef, JSX, useCallback, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import axios from 'axios';
 import { useAnimeDetails, useSmartRelations } from '@/hooks/queries/useAnime';
-import { useSaveToCollection } from '@/hooks/queries/useUser';
+import { useSaveToCollection, useUserCollection } from '@/hooks/queries/useUser';
 import UplinkGroup from '../../../components/UI/UplinkGroup/UplinkGroup';
 import SeasonalTimeline from '../../../components/UI/SeasonalTimeline/SeasonalTimeline';
 import { AuthContext } from '../../AuthContext';
@@ -28,28 +29,44 @@ interface StatusDropdownProps {
 function StatusDropdown({ value, onChange }: StatusDropdownProps): JSX.Element {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const options = ['Watching', 'Completed', 'Plan to Watch', 'On Hold', 'Dropped'];
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent): void => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) setIsOpen(false);
     };
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && isOpen) {
+        setIsOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
 
   return (
     <div ref={containerRef} style={{ position: 'relative', width: '100%' }}>
       <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-label="Collection status"
         onClick={() => setIsOpen(!isOpen)}
         className={styles.statusBadge}
         style={{ width: '100%', padding: 'var(--space-4)', justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <Filter size={14} color="var(--primary-color)" />
+          <Filter size={14} color="var(--primary-color)" aria-hidden="true" />
           {value ? value.toUpperCase() : 'IDENTITY_STATUS // UNKNOWN'}
         </div>
-        <motion.div animate={{ rotate: isOpen ? 180 : 0 }}>
+        <motion.div animate={{ rotate: isOpen ? 180 : 0 }} aria-hidden="true">
           <ChevronDown size={16} />
         </motion.div>
       </button>
@@ -57,6 +74,8 @@ function StatusDropdown({ value, onChange }: StatusDropdownProps): JSX.Element {
       <AnimatePresence>
         {isOpen && (
           <motion.div
+            role="listbox"
+            aria-label="Collection status options"
             initial={{ opacity: 0, y: 10, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.98 }}
@@ -69,14 +88,21 @@ function StatusDropdown({ value, onChange }: StatusDropdownProps): JSX.Element {
             }}
           >
             {options.map(opt => (
-              <div
+              <button
                 key={opt}
-                onClick={() => { onChange(opt); setIsOpen(false); }}
+                type="button"
+                role="option"
+                aria-selected={value === opt}
+                onClick={() => {
+                  onChange(opt);
+                  setIsOpen(false);
+                  triggerRef.current?.focus();
+                }}
                 className={`${styles.statusOption} ${value === opt ? styles.statusOptionSelected : ''}`}
               >
-                {value === opt && <div style={{ width: '4px', height: '4px', background: 'var(--primary-color)', boxShadow: '0 0 8px var(--primary-color)' }} />}
+                {value === opt && <div aria-hidden="true" style={{ width: '4px', height: '4px', background: 'var(--primary-color)', boxShadow: '0 0 8px var(--primary-color)' }} />}
                 {opt.toUpperCase()}
-              </div>
+              </button>
             ))}
           </motion.div>
         )}
@@ -92,8 +118,9 @@ function StatusDropdown({ value, onChange }: StatusDropdownProps): JSX.Element {
 export default function AnimeDetailPage(): JSX.Element {
   const params = useParams();
   const rawParamId = Array.isArray(params?.id) ? params.id[0] : params?.id;
-  const parsedId = rawParamId ? Number(String(rawParamId).replace(/^(anilist_|mal_)/, '')) : NaN;
-  const numericId = Number.isFinite(parsedId) && parsedId > 0 ? parsedId : 0;
+  const strippedId = rawParamId ? String(rawParamId).replace(/^(anilist_|mal_)/, '') : '';
+  const isValidId = /^\d+$/.test(strippedId) && Number(strippedId) > 0 && Number.isSafeInteger(Number(strippedId));
+  const numericId = isValidId ? Number(strippedId) : 0;
   const auth = useContext(AuthContext);
   const user = auth?.user;
 
@@ -103,7 +130,7 @@ export default function AnimeDetailPage(): JSX.Element {
     setMounted(true);
   }, []);
 
-  const { data: animeData, isPending, isError } = useAnimeDetails(numericId);
+  const { data: animeData, isPending, isError, error, isFetching, refetch } = useAnimeDetails(numericId);
   const anime = animeData?.data as Anime | null;
 
   const { data: smartRelationsData } = useSmartRelations(anime?.mal_id || numericId);
@@ -119,8 +146,25 @@ export default function AnimeDetailPage(): JSX.Element {
     return smartRelationsData || [];
   }, [anime, smartRelationsData]);
 
-  const [saveStatus, setSaveStatus] = useState<string>('');
+  const [selectedStatus, setSelectedStatus] = useState<string | null>(null);
   const [toast, setToast] = useState<string>('');
+
+  const { data: collectionData } = useUserCollection(user);
+  const existingEntry = useMemo(() => {
+    if (!collectionData || !anime) return undefined;
+    return collectionData.find((entry) => {
+      if (anime.idAniList != null && entry.anilist_id != null) {
+        return entry.anilist_id === anime.idAniList;
+      }
+      const targetMal = anime.idMal ?? (anime.idAniList ? null : anime.mal_id);
+      if (targetMal != null && (entry.mal_id ?? entry.idMal) != null) {
+        return (entry.mal_id ?? entry.idMal) === targetMal;
+      }
+      return false;
+    });
+  }, [collectionData, anime]);
+
+  const saveStatus = selectedStatus ?? existingEntry?.status ?? '';
 
   const { mutate: saveToCollection } = useSaveToCollection();
 
@@ -133,14 +177,9 @@ export default function AnimeDetailPage(): JSX.Element {
     if (!user || !saveStatus || !anime) return;
     saveToCollection({
       username: user,
-      anime_id: anime.mal_id,
-      title: anime.title,
-      image_url: anime.images.jpg.large_image_url || anime.images.jpg.image_url,
+      anilist_id: anime.idAniList ?? null,
+      mal_id: anime.idMal ?? (anime.idAniList ? null : anime.mal_id ?? null),
       status: saveStatus,
-      score: anime.score || 0,
-      episodes: anime.episodes || 0,
-      genres: anime.genres?.map(g => g.name).join(', ') || '',
-      idMal: anime.mal_id,
     }, {
       onSuccess: () => showToast(`✅ [LOGGED] ${anime.title_english || anime.title} saved to ARCHIVE.`),
       onError: () => showToast("❌ Failed to sync to Archive.")
@@ -148,7 +187,20 @@ export default function AnimeDetailPage(): JSX.Element {
   };
 
   if (!mounted) return <div className={styles.loadingState} />;
+  if (!isValidId) return <div className={styles.errorState}>IDENTITY NOT FOUND.</div>;
   if (isPending) return <div className={styles.loadingState}>UPLINKING TO DATABASE...</div>;
+  if (isError) {
+    const isNotFound = axios.isAxiosError(error) && error.response?.status === 404;
+    if (isNotFound) return <div className={styles.errorState}>IDENTITY NOT FOUND.</div>;
+    return (
+      <div className={styles.errorState} style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center', justifyContent: 'center' }}>
+        <p>UPSTREAM_UPLINK_FAILED // UNABLE TO LOAD ANIME RECORD.</p>
+        <Button variant="secondary" onClick={() => refetch()} disabled={isFetching}>
+          {isFetching ? 'RETRYING...' : 'RETRY //'}
+        </Button>
+      </div>
+    );
+  }
   if (!anime) return <div className={styles.errorState}>IDENTITY NOT FOUND.</div>;
 
   const characters = anime.characters?.slice(0, 8) || [];
@@ -157,7 +209,14 @@ export default function AnimeDetailPage(): JSX.Element {
     <div className={styles.container}>
       <AnimatePresence>
         {toast && (
-          <motion.div initial={{ opacity: 0, x: -50 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className={styles.toast}>
+          <motion.div
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, x: -50 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            className={styles.toast}
+          >
             <span style={{ color: 'var(--primary-color)', marginRight: '8px' }}>[SYSTEM_MSG]</span> {toast}
           </motion.div>
         )}
@@ -205,7 +264,7 @@ export default function AnimeDetailPage(): JSX.Element {
 
           {user && (
             <div className={styles.actionGroup}>
-              <StatusDropdown value={saveStatus} onChange={setSaveStatus} />
+              <StatusDropdown value={saveStatus} onChange={setSelectedStatus} />
               <Button
                 variant="primary"
                 fullWidth

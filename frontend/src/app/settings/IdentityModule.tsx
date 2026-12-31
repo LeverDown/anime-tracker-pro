@@ -1,9 +1,10 @@
 "use client";
 import React, { useState, useRef, useCallback } from 'react';
 import { Visibility } from '@/types/settings';
-import { SpecRow, HUDToggle } from '@/components/UI';
+import { SpecRow } from '@/components/UI';
 import { uploadImage, updateProfile, UserProfile } from '@/api/user';
 import { BACKEND_URL } from '@/api/client';
+import styles from './settings.module.css';
 
 export interface IdentityProfile extends UserProfile {
   total_episodes?: number;
@@ -15,8 +16,8 @@ interface IdentityModuleProps {
   profile: IdentityProfile | null;
   visibility: Visibility;
   setVisibility: (v: Visibility) => void;
-  activityFeed: boolean;
-  setActivityFeed: (v: boolean) => void;
+  listVisibility: Visibility;
+  setListVisibility: (v: Visibility) => void;
   onProfileUpdate?: (profile: IdentityProfile) => void;
 }
 
@@ -25,14 +26,12 @@ export const IdentityModule: React.FC<IdentityModuleProps> = ({
   profile,
   visibility,
   setVisibility,
-  activityFeed,
-  setActivityFeed,
+  listVisibility,
+  setListVisibility,
   onProfileUpdate
 }) => {
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const pfpInputRef = useRef<HTMLInputElement>(null);
-  const [isEditing, setIsEditing] = useState(false);
-  const [tempName, setTempName] = useState(username);
   const [uploadError, setUploadError] = useState<string | null>(null);
   
   const stats = [
@@ -76,7 +75,7 @@ export const IdentityModule: React.FC<IdentityModuleProps> = ({
   const pfpSrc = profile?.pfp_url ? (profile.pfp_url.startsWith('/') ? `${BACKEND_URL}${profile.pfp_url}` : profile.pfp_url) : null;
 
   return (
-    <section className="sector">
+    <section id="identity" className="sector">
       <div className="sector-header">
         <div className="sector-title">◉ IDENTITY_MODULE //</div>
         <div className="sector-status">ONLINE // ELITE_01</div>
@@ -152,13 +151,7 @@ export const IdentityModule: React.FC<IdentityModuleProps> = ({
         </div>
       </div>
 
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(4, 1fr)',
-        gap: '1px',
-        background: 'var(--s-grid-gap)',
-        marginBottom: '14px'
-      }}>
+      <div className={styles.identityStatsGrid}>
         {stats.map(stat => (
           <div key={stat.key} style={{ background: 'var(--s-bg2)', padding: '12px 14px' }}>
             <div style={{ fontSize: '10px', fontWeight: 600, color: 'var(--s-text-lo)', letterSpacing: '0.1em', marginBottom: '4px' }}>{`${stat.key} //`}</div>
@@ -170,35 +163,17 @@ export const IdentityModule: React.FC<IdentityModuleProps> = ({
         ))}
       </div>
 
-      <SpecRow label="DISPLAY_NAME" value={
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {isEditing ? (
-            <input 
-              autoFocus
-              value={tempName} 
-              onChange={(e) => setTempName(e.target.value)} 
-              onKeyDown={(e) => e.key === 'Enter' && setIsEditing(false)}
-              onBlur={() => setIsEditing(false)}
-              style={{ background: 'var(--s-bg)', border: '1px solid var(--s-accent)', color: 'var(--s-text-hi)', fontSize: '11px', padding: '2px 4px', outline: 'none' }}
-            />
-          ) : (
-            <>
-              <span>{tempName.toUpperCase()}</span>
-              <span 
-                onClick={() => setIsEditing(true)}
-                style={{ fontSize: '8px', color: 'var(--s-text-lo)', cursor: 'pointer' }}>EDIT //</span>
-            </>
-          )}
-        </div>
-      } />
+      <SpecRow label="USERNAME" value={<span>{username.toUpperCase()}</span>} />
         <SpecRow label="PROFILE_VISIBILITY" value={
           <span style={{ color: 'var(--s-accent)', cursor: 'pointer' }} onClick={() => setVisibility(visibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC')}>
             {visibility}
           </span>
         } />
-        <SpecRow label="ACTIVITY_FEED">
-          <HUDToggle value={activityFeed} onChange={setActivityFeed} />
-        </SpecRow>
+        <SpecRow label="LIST_VISIBILITY" value={
+          <span style={{ color: 'var(--s-accent)', cursor: 'pointer' }} onClick={() => setListVisibility(listVisibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC')}>
+            {listVisibility}
+          </span>
+        } />
 
         <div 
           onClick={() => bannerInputRef.current?.click()}

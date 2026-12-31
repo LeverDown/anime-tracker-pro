@@ -12,6 +12,10 @@ export interface UserProfile {
   banner_url?: string;
   theme_color?: string;
   atmosphere_url?: string;
+  is_public?: boolean;
+  list_is_public?: boolean;
+  profile_visibility?: 'PUBLIC' | 'PRIVATE';
+  list_visibility?: 'PUBLIC' | 'PRIVATE';
   total_titles: number;
   completed: number;
   watching?: number;

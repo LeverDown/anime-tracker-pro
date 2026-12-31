@@ -2,6 +2,7 @@
 import React from 'react';
 import { PresetName } from '@/types/settings';
 import { SpecRow, HUDToggle } from '@/components/UI';
+import styles from './settings.module.css';
 
 interface VisualDNAPresetsProps {
   activePreset: PresetName;
@@ -46,18 +47,13 @@ export const VisualDNAPresets: React.FC<VisualDNAPresetsProps> = ({
 }) => {
   const colorInputRef = React.useRef<HTMLInputElement>(null);
   return (
-    <section className="sector">
+    <section id="visual-dna" className="sector">
       <div className="sector-header">
         <div className="sector-title">◈ VISUAL_DNA_PRESETS //</div>
         <div className="sector-status">6 PRESETS AVAILABLE</div>
       </div>
       <div className="sector-body">
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gap: '8px',
-          marginBottom: '12px'
-        }}>
+        <div className={styles.presetGrid}>
           {THEMES.map((t) => {
             const isOverride = t.id === 'OVERRIDE';
             const displayGradient = isOverride ? `linear-gradient(135deg, #0d0c14, ${customColor}33, ${customColor}66)` : t.gradient;

@@ -5,9 +5,11 @@ const isServer = typeof window === 'undefined';
 const serverProxyUrl = process.env.BACKEND_PROXY_TARGET
   ? `${process.env.BACKEND_PROXY_TARGET.replace(/\/api\/?$/, '').replace(/\/$/, '')}/api`
   : '';
+const defaultBrowserApiUrl =
+  process.env.NODE_ENV === 'production' ? '/api' : 'http://localhost:8000/api';
 const baseURL = isServer
   ? (process.env.INTERNAL_API_URL || serverProxyUrl || 'http://backend:8000/api')
-  : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api');
+  : (process.env.NEXT_PUBLIC_API_URL || defaultBrowserApiUrl);
 
 const axiosInstance = axios.create({
   baseURL,
@@ -44,14 +46,22 @@ axiosInstance.interceptors.request.use(
   }
 );
 
+export const isPublicPathname = (pathname: string): boolean => {
+  if (pathname === '/' || pathname.startsWith('/register')) return true;
+  const publicPrefixes = ['/profile/', '/discover', '/top', '/seasonal', '/schedule', '/anime/'];
+  return publicPrefixes.some(
+    (prefix) => pathname === prefix.replace(/\/$/, '') || pathname.startsWith(prefix)
+  );
+};
+
 // Response interceptor for Sentry logging and token refresh
 axiosInstance.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
-    
+
     // Token refresh logic
-    if (error.response?.status === 401 && !originalRequest._retry && originalRequest.url !== '/auth/refresh' && originalRequest.url !== '/auth/login') {
+    if (error.response?.status === 401 && !originalRequest._retry && originalRequest.url !== '/auth/refresh' && originalRequest.url !== '/auth/login' && originalRequest.url !== '/auth/logout') {
       if (isRefreshing) {
         return new Promise(function(resolve, reject) {
           failedQueue.push({ resolve, reject });
@@ -74,8 +84,14 @@ axiosInstance.interceptors.response.use(
           })
           .catch((err) => {
             processQueue(err, null);
-            // If refresh fails, it means the session is truly dead
-            if (typeof window !== 'undefined') window.location.href = '/';
+            const refreshStatus = axios.isAxiosError(err) ? err.response?.status : undefined;
+            if ((refreshStatus === 401 || refreshStatus === 403) && typeof window !== 'undefined') {
+              localStorage.removeItem('username');
+              window.dispatchEvent(new CustomEvent('anihub:auth-expired'));
+              if (!isPublicPathname(window.location.pathname)) {
+                window.location.href = '/';
+              }
+            }
             reject(err);
           })
           .finally(() => {
@@ -84,19 +100,18 @@ axiosInstance.interceptors.response.use(
       });
     }
 
-    // Log non-2xx responses to Sentry
-    if (error.response) {
-      Sentry.captureException(error);
-      
-      // Specifically log 422 for diagnostics as per previous client
-      if (error.response.status === 422) {
-        console.error("!!! [DIAGNOSTIC] 422 ERROR DETECTED !!!");
-        console.error("URL:", error.config.url);
-        console.error("DATA:", error.response.data);
-      }
-    } else {
-      // Network errors or other issues
-      Sentry.captureException(error);
+    // Only report unexpected server (>=500) or network errors; never report 401 or validation/client 4xx responses or log request payloads
+    const statusCode = error.response?.status;
+    if (!statusCode || statusCode >= 500) {
+      Sentry.withScope((scope) => {
+        scope.setTag('http.status_code', statusCode ? String(statusCode) : 'network_error');
+        if (error.config?.method) {
+          scope.setTag('http.method', String(error.config.method).toUpperCase());
+        }
+        Sentry.captureException(
+          new Error(statusCode ? `API server error (${statusCode})` : 'API network error')
+        );
+      });
     }
     return Promise.reject(error);
   }

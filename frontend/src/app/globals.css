@@ -159,18 +159,17 @@
   --hud-footer-right:     hsl(var(--primary-glow) / 0.5);
 
   /* --- BACKLOG MANAGER SPECIFIC --- */
-  --primary-color: 38 91% 55%; /* Amber triple */
   --bg:           #0d1117;
   --bg2:          #131920;
   --bg3:          #1a2130;
   --bg4:          #1f2a3a;
   --text-hi:      #ffffff;
   --text-md:      rgba(255,255,255,0.55);
-  --text-lo:      hsl(var(--primary-color) / 0.35);
-  --border:       hsl(var(--primary-color) / 0.2);
-  --border-h:     hsl(var(--primary-color) / 0.5);
-  --acc-dim:      hsl(var(--primary-color) / 0.12);
-  --acc-faint:    hsl(var(--primary-color) / 0.06);
+  --text-lo:      hsl(var(--primary-hsl) / 0.35);
+  --border:       hsl(var(--primary-hsl) / 0.2);
+  --border-h:     hsl(var(--primary-hsl) / 0.5);
+  --acc-dim:      hsl(var(--primary-hsl) / 0.12);
+  --acc-faint:    hsl(var(--primary-hsl) / 0.06);
   --danger:       #e05252;
   --success:      #52e08a;
 }
@@ -506,5 +505,21 @@ img {
   /* Utility Accents */
   --s-cyan:         #00d4ff;
   --s-cyan-dim:     rgba(0, 212, 255, 0.4);
+}
+
+:where(a, button, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid var(--primary-color, #ff2d55);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .rds-select-toggle {
+    min-height: 44px;
+    min-width: 140px;
+  }
+
+  .rds-select-item {
+    min-height: 44px;
+  }
 }
 

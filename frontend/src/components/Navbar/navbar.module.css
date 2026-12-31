@@ -284,3 +284,97 @@
   box-shadow: 0 0 5px hsla(var(--primary-hsl), 0.3);
   animation: holographic-flicker 4s infinite linear;
 }
+
+.mobileMenuBtn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  background: transparent;
+  border: 1px solid var(--hud-footer-border);
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.mobileMenu {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .navLinks {
+    display: none;
+  }
+
+  .mobileMenuBtn {
+    display: inline-flex;
+  }
+
+  .mobileMenu {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    top: 52px;
+    left: 0;
+    right: 0;
+    background: var(--hud-topbar-bg);
+    border-bottom: 1px solid var(--hud-footer-border);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
+    z-index: 999;
+    padding: 8px 12px 12px;
+    gap: 4px;
+  }
+
+  .mobileNavLink {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 10px 14px;
+    text-decoration: none !important;
+    color: var(--chip-color);
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-family: var(--font-mono);
+    border: 1px solid transparent;
+  }
+}
+
+@media (max-width: 640px) {
+  .navbar {
+    padding: 0 10px;
+  }
+
+  .brandTitle {
+    letter-spacing: 0.12em;
+  }
+
+  .userActions {
+    gap: 8px;
+  }
+
+  .profileButton {
+    padding: 4px 8px;
+    min-height: 44px;
+    gap: 6px;
+  }
+
+  .userName {
+    display: none;
+  }
+
+  .dropdown {
+    width: min(240px, calc(100vw - 20px));
+  }
+
+  .dropdownItem {
+    min-height: 42px;
+  }
+
+  .notifPanel {
+    width: min(320px, calc(100vw - 20px));
+    right: -48px;
+  }
+}

@@ -1,6 +1,8 @@
 'use client';
 
+import { useContext } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { AuthContext } from '@/app/AuthContext';
 import { queryKeys } from '@/lib/queryKeys';
 import { userKeys } from '@/hooks/queries/useUser';
 import { animeKeys } from '@/hooks/queries/useAnime';
@@ -14,18 +16,24 @@ import type { AnimeStatus, BacklogEntry } from '@/types/backlog';
 
 // ── Fetch plan-to-watch list ──────────────────────────────
 export function useBacklogList() {
+  const auth = useContext(AuthContext);
+  const enabled = Boolean(auth?.user && !auth?.loading);
   return useQuery({
     queryKey: queryKeys.backlog.list('PLAN_TO_WATCH'),
     queryFn:  () => fetchBacklogList('PLAN_TO_WATCH'),
+    enabled,
     staleTime: 1000 * 60 * 2,   // 2 minutes
   });
 }
 
 // ── Fetch user preferences (watch rate etc.) ─────────────
 export function useUserPreferences() {
+  const auth = useContext(AuthContext);
+  const enabled = Boolean(auth?.user && !auth?.loading);
   return useQuery({
-    queryKey: queryKeys.user.preferences(),
+    queryKey: queryKeys.user.preferences(auth?.user),
     queryFn:  fetchUserPreferences,
+    enabled,
     staleTime: 1000 * 60 * 10,
   });
 }
@@ -80,6 +88,7 @@ export function useUpdateAnimeStatus() {
 
 // ── Update watch rate preference ──────────────────────────
 export function useUpdateWatchRate() {
+  const auth = useContext(AuthContext);
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -87,7 +96,7 @@ export function useUpdateWatchRate() {
       updateUserPreferences({ watchRatePerDay }),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.user.preferences(),
+        queryKey: queryKeys.user.preferences(auth?.user),
       });
     },
   });

@@ -8,7 +8,7 @@ import { FilterBar, useSeasonalFilters } from '@/components/UI/FilterBar/FilterB
 import { SeasonalAnimeEntry, Season } from '@/types/seasonal';
 import { useSeasonalAnime } from '@/hooks/queries/useAnime';
 import { seasonalGridVariants, scrollRevealVariants } from '@/animations/motions';
-import { SkeletonHUD } from '../../components/UI';
+import { Button, SkeletonHUD } from '../../components/UI';
 
 interface SeasonalClientProps {
   initialData: SeasonalAnimeEntry[];
@@ -27,7 +27,7 @@ export const SeasonalClient: React.FC<SeasonalClientProps> = ({
 
   const { genre, sortBy, viewMode, search } = useSeasonalFilters();
 
-  const { data: seasonalData, isPending: loading } = useSeasonalAnime(activeYear, activeSeason, 1);
+  const { data: seasonalData, isPending: loading, isError, isFetching, refetch } = useSeasonalAnime(activeYear, activeSeason, 1);
   
   // Use initialData if we are on the initial season/year and have no fetched data yet
   const data = seasonalData?.data || (activeSeason === initialSeason && activeYear === initialYear ? initialData : []);
@@ -152,6 +152,15 @@ export const SeasonalClient: React.FC<SeasonalClientProps> = ({
         <AnimatePresence mode="wait">
           {loading ? (
             <SkeletonHUD />
+          ) : isError && data.length === 0 ? (
+            <div style={{ padding: '100px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center', justifyContent: 'center' }}>
+              <p style={{ color: 'var(--accent-crimson, #ef4444)', fontSize: '12px', fontFamily: 'var(--font-mono)', letterSpacing: '1px' }}>
+                SEASONAL_UPLINK_FAILED // UNABLE TO LOAD ARCHIVE.
+              </p>
+              <Button variant="secondary" onClick={() => refetch()} disabled={isFetching}>
+                {isFetching ? 'RETRYING...' : 'RETRY //'}
+              </Button>
+            </div>
           ) : (
             <motion.div
               key={`${activeSeason}-${activeYear}-${genre}-${sortBy}-${search}`}
@@ -160,7 +169,7 @@ export const SeasonalClient: React.FC<SeasonalClientProps> = ({
               variants={seasonalGridVariants}
               style={{
                 display: 'grid',
-                gridTemplateColumns: viewMode === 'LIST' ? '1fr' : 'repeat(auto-fill, minmax(200px, 1fr))',
+                gridTemplateColumns: viewMode === 'LIST' ? '1fr' : 'repeat(auto-fill, minmax(165px, 1fr))',
                 gap: '1px',
                 background: 'var(--glow-grid-gap)',
                 minHeight: '100%'
@@ -175,7 +184,7 @@ export const SeasonalClient: React.FC<SeasonalClientProps> = ({
                 />
               ))}
               {filteredData.length === 0 && (
-                <div style={{ gridColumn: viewMode === 'LIST' ? '1' : 'span 6', padding: '100px', textAlign: 'center', color: 'var(--text-dim)', fontSize: '12px', fontFamily: 'var(--font-mono)' }}>
+                <div style={{ gridColumn: '1 / -1', padding: '100px 16px', textAlign: 'center', color: 'var(--text-dim)', fontSize: '12px', fontFamily: 'var(--font-mono)' }}>
                   NO INTEL FOUND FOR THIS SECTOR.
                 </div>
               )}

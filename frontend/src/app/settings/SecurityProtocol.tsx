@@ -1,7 +1,10 @@
 "use client";
 import React from 'react';
+import { useRouter } from 'next/navigation';
+import axios from 'axios';
 import api from '@/api/client';
 import { useQueryClient } from '@tanstack/react-query';
+import { userKeys } from '@/hooks/queries/useUser';
 
 interface ActionRowProps {
   icon: string;
@@ -13,9 +16,13 @@ interface ActionRowProps {
 }
 
 const ActionRow: React.FC<ActionRowProps> = ({ icon, label, desc, badge, danger, onClick }) => (
-  <div 
+  <button
+    type="button"
     onClick={onClick}
     style={{
+      width: '100%',
+      textAlign: 'left',
+      fontFamily: 'inherit',
       border: danger ? '1px solid rgba(255,45,85,0.4)' : '1px solid var(--s-border)',
       padding: '9px 12px',
       marginBottom: '6px',
@@ -26,14 +33,14 @@ const ActionRow: React.FC<ActionRowProps> = ({ icon, label, desc, badge, danger,
       justifyContent: 'space-between',
       background: 'transparent'
     }} className={danger ? 'danger-row-hover' : 'action-row-hover'}>
-    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-      <span style={{ fontSize: '13px', color: danger ? 'var(--s-accent)' : 'var(--s-text-md)' }}>{icon}</span>
-      <div>
-        <div style={{ fontSize: '12px', fontWeight: 600, letterSpacing: '0.06em', color: danger ? 'var(--s-accent)' : 'var(--s-text-hi)' }}>{label} {'//'}</div>
-        <div style={{ fontSize: '10px', color: 'var(--s-text-md)', marginTop: '2px' }}>{desc}</div>
-      </div>
-    </div>
-    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+    <span style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+      <span aria-hidden="true" style={{ fontSize: '13px', color: danger ? 'var(--s-accent)' : 'var(--s-text-md)' }}>{icon}</span>
+      <span>
+        <span style={{ display: 'block', fontSize: '12px', fontWeight: 600, letterSpacing: '0.06em', color: danger ? 'var(--s-accent)' : 'var(--s-text-hi)' }}>{label} {'//'}</span>
+        <span style={{ display: 'block', fontSize: '10px', color: 'var(--s-text-md)', marginTop: '2px' }}>{desc}</span>
+      </span>
+    </span>
+    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
       {badge && (
         <span style={{
           fontSize: '8px',
@@ -42,36 +49,59 @@ const ActionRow: React.FC<ActionRowProps> = ({ icon, label, desc, badge, danger,
           color: 'var(--s-cyan)'
         }}>{badge}</span>
       )}
-      <span style={{ fontSize: '10px', color: danger ? 'var(--s-accent)' : 'var(--s-text-lo)' }}>→</span>
-    </div>
-  </div>
+      <span aria-hidden="true" style={{ fontSize: '10px', color: danger ? 'var(--s-accent)' : 'var(--s-text-lo)' }}>→</span>
+    </span>
+  </button>
 );
 
-export const SecurityProtocol: React.FC<{ username: string; onSync?: () => void; onLogout?: () => void }> = ({ username, onSync, onLogout }) => {
+export const SecurityProtocol: React.FC<{ username: string; onSync?: () => Promise<void> | void; onLogout?: () => Promise<void> | void }> = ({ username, onSync, onLogout }) => {
   const [status, setStatus] = React.useState('AUTH // SECURE');
+  const [syncing, setSyncing] = React.useState(false);
+  const [importError, setImportError] = React.useState<string | null>(null);
+  const [showPasswordForm, setShowPasswordForm] = React.useState(false);
+  const [currentPassword, setCurrentPassword] = React.useState('');
+  const [newPassword, setNewPassword] = React.useState('');
+  const [confirmPassword, setConfirmPassword] = React.useState('');
+  const [passwordError, setPasswordError] = React.useState<string | null>(null);
+  const [passwordSaving, setPasswordSaving] = React.useState(false);
   const queryClient = useQueryClient();
+  const router = useRouter();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !username) {
+      e.target.value = '';
+      return;
+    }
 
+    setImportError(null);
     try {
       setStatus('SYSTEM // IMPORT_IN_PROGRESS');
       const formData = new FormData();
       formData.append('file', file);
-      
+
       const endpoint = file.name.toLowerCase().endsWith('.xml') ? '/import/mal' : '/import/animeschedule';
-      const res = await api.post(`${endpoint}?username=${username}`, formData, {
+      const res = await api.post(`${endpoint}?username=${encodeURIComponent(username)}`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
 
-      setStatus(`SYSTEM // IMPORT_SUCCESS (+${res.data.inserted})`);
-      queryClient.invalidateQueries({ queryKey: ['user', username] });
+      const inserted = res.data?.inserted ?? 0;
+      const updated = res.data?.updated ?? 0;
+      setStatus(`SYSTEM // IMPORT_SUCCESS (+${inserted} new, ${updated} updated)`);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: userKeys.all() }),
+        queryClient.invalidateQueries({ queryKey: ['backlog'] }),
+      ]);
     } catch (err) {
       console.error("IMPORT_FAILED", err);
+      const detail = axios.isAxiosError(err) ? err.response?.data?.detail : undefined;
+      const message = typeof detail === 'string' && detail ? detail : 'DATA_IMPORT_FAILED';
       setStatus('SYSTEM // IMPORT_FAILURE');
-      alert("CRITICAL_ERROR: DATA_IMPORT_FAILED");
+      setImportError(message);
+    } finally {
+      e.target.value = '';
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -171,12 +201,61 @@ export const SecurityProtocol: React.FC<{ username: string; onSync?: () => void;
     handleExport(wantCsv ? 'csv' : 'json');
   };
 
-  const handleSync = () => {
+  const handleSync = async () => {
+    if (!username || syncing) return;
+    setSyncing(true);
     setStatus('CACHE // SYNC_IN_PROGRESS...');
-    setTimeout(() => {
-      onSync?.();
-      setStatus('CACHE // LOCAL_SYNC_NOMINAL');
-    }, 1500);
+    try {
+      await queryClient.invalidateQueries({ queryKey: ['user'] });
+      await queryClient.refetchQueries({ queryKey: ['user'], type: 'active' });
+      await onSync?.();
+      setStatus('CACHE // LOCAL_CACHE_REFRESHED');
+    } catch (err) {
+      console.error('SYNC_FAILED', err);
+      setStatus('CACHE // SYNC_FAILED');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+    if (!currentPassword) {
+      setPasswordError('Enter your current password.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError('New password must be at least 8 characters long.');
+      return;
+    }
+    if (new TextEncoder().encode(newPassword).length > 72) {
+      setPasswordError('New password must be at most 72 bytes in UTF-8.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('New passwords do not match.');
+      return;
+    }
+    setPasswordSaving(true);
+    setStatus('AUTH // UPDATING_CREDENTIALS...');
+    try {
+      await api.post('/auth/change-password', {
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowPasswordForm(false);
+      setStatus('AUTH // PASSWORD_UPDATED');
+    } catch (err) {
+      const detail = axios.isAxiosError(err) ? err.response?.data?.detail : undefined;
+      setPasswordError(typeof detail === 'string' ? detail : 'Failed to update password.');
+      setStatus('AUTH // PASSWORD_UPDATE_FAILED');
+    } finally {
+      setPasswordSaving(false);
+    }
   };
 
   const handleTerminate = async () => {
@@ -186,15 +265,14 @@ export const SecurityProtocol: React.FC<{ username: string; onSync?: () => void;
       setStatus('SYSTEM // IDENTITY_DELETION_SEQUENCE_ACTIVE');
       await api.delete('/user/account', { params: { username } });
       
-      // Clear everything
-      await queryClient.resetQueries();
-      queryClient.clear();
-      if (onLogout) onLogout();
-      
       setStatus('SYSTEM // IDENTITY_TERMINATED');
-      setTimeout(() => {
-        window.location.href = '/';
-      }, 2000);
+      if (onLogout) {
+        await onLogout();
+      } else {
+        await queryClient.cancelQueries();
+        queryClient.clear();
+        router.replace('/');
+      }
     } catch (err) {
       console.error("TERMINATION_FAILED", err);
       setStatus('SYSTEM // TERMINATION_FAILURE');
@@ -203,26 +281,120 @@ export const SecurityProtocol: React.FC<{ username: string; onSync?: () => void;
   };
 
   return (
-    <section className="sector">
+    <section id="security" className="sector">
       <div className="sector-header">
         <div className="sector-title">⊕ SECURITY_PROTOCOL //</div>
         <div className="sector-status">{status}</div>
       </div>
       <div className="sector-body">
-        <ActionRow icon="↺" label="SYNC_DATA_LOCALLY" desc="Push all list data to local cache" onClick={handleSync} />
+        <ActionRow icon="↺" label={syncing ? 'REFRESHING_CACHE' : 'REFRESH_LOCAL_CACHE'} desc="Reload profile, theme, and collection data from server" onClick={handleSync} />
         <ActionRow icon="⬆" label="IMPORT_ARCHIVE" desc="Upload AniList / MAL / AnimeSchedule archive" onClick={() => fileInputRef.current?.click()} />
         <input 
           type="file" 
           ref={fileInputRef} 
           style={{ display: 'none' }} 
           accept=".json,.xml" 
+          aria-label="Import archive file"
           onChange={handleImport} 
         />
+        {importError && (
+          <div role="alert" style={{ fontSize: '10px', color: 'var(--accent-crimson, #ef4444)', marginBottom: '8px', padding: '4px 6px', border: '1px solid rgba(239, 68, 68, 0.35)' }}>
+            IMPORT_ERROR // {importError}
+          </div>
+        )}
         <ActionRow icon="⬇" label="EXPORT_ARCHIVE" desc="Download full data archive — JSON / CSV" onClick={handleExportPrompt} />
-        <ActionRow icon="⊕" label="CHANGE_PASSWORD" desc="Rotate authentication credentials" onClick={() => setStatus('AUTH // PASSWORD_RECOVERY_PENDING')} />
-        <ActionRow icon="◎" label="TWO_FACTOR_AUTH" desc="TOTP authenticator — currently disabled" badge="DISABLED" onClick={() => setStatus('AUTH // TOTP_SETUP_PROTOCOL_REQUIRED')} />
+        <ActionRow
+          icon="⊕"
+          label="CHANGE_PASSWORD"
+          desc="Update account password"
+          onClick={() => {
+            setPasswordError(null);
+            setShowPasswordForm((prev) => !prev);
+          }}
+        />
+        {showPasswordForm && (
+          <form
+            onSubmit={handlePasswordSubmit}
+            style={{
+              border: '1px solid var(--s-border)',
+              background: 'var(--s-bg)',
+              padding: '10px 12px',
+              marginBottom: '8px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <input
+              type="password"
+              aria-label="Current password"
+              placeholder="Current password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              style={{ padding: '6px 8px', fontSize: '11px' }}
+              autoComplete="current-password"
+            />
+            <input
+              type="password"
+              aria-label="New password"
+              placeholder="New password (min 8 chars)"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              style={{ padding: '6px 8px', fontSize: '11px' }}
+              autoComplete="new-password"
+            />
+            <input
+              type="password"
+              aria-label="Confirm new password"
+              placeholder="Confirm new password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              style={{ padding: '6px 8px', fontSize: '11px' }}
+              autoComplete="new-password"
+            />
+            {passwordError && (
+              <div style={{ fontSize: '10px', color: 'var(--accent-crimson, #ef4444)' }}>
+                {passwordError}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPasswordForm(false);
+                  setPasswordError(null);
+                }}
+                style={{
+                  background: 'transparent',
+                  border: '1px solid var(--s-border)',
+                  color: 'var(--s-text-md)',
+                  padding: '5px 10px',
+                  fontSize: '10px',
+                  cursor: 'pointer',
+                }}
+              >
+                CANCEL
+              </button>
+              <button
+                type="submit"
+                disabled={passwordSaving}
+                style={{
+                  background: 'var(--s-accent)',
+                  border: 'none',
+                  color: 'var(--s-text-hi)',
+                  padding: '5px 12px',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  cursor: passwordSaving ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {passwordSaving ? 'SAVING...' : 'UPDATE_PASSWORD'}
+              </button>
+            </div>
+          </form>
+        )}
 
-        <div style={{
+        <div id="danger-zone" style={{
           marginTop: '12px',
           border: '1px solid var(--s-danger-border)',
           background: 'var(--s-danger-bg)',
@@ -233,16 +405,28 @@ export const SecurityProtocol: React.FC<{ username: string; onSync?: () => void;
           </div>
           <ActionRow icon="⊘" label="PURGE_ALL_DATA" desc="Wipe all lists and preferences" danger onClick={handlePurge} />
           <ActionRow icon="💀" label="TERMINATE_IDENTITY" desc="Delete account and all neural data" danger onClick={handleTerminate} />
-          <ActionRow icon="→" label="TERMINATE_SESSION" desc="Sign out all active devices" danger onClick={onLogout} />
+          <ActionRow
+            icon="→"
+            label="TERMINATE_SESSION"
+            desc="Sign out of this browser session"
+            danger
+            onClick={() => {
+              if (confirm('TERMINATE_CURRENT_SESSION?')) {
+                void onLogout?.();
+              }
+            }}
+          />
         </div>
       </div>
 
       <style>{`
-        .action-row-hover:hover {
+        .action-row-hover:hover,
+        .action-row-hover:focus-visible {
           border-color: var(--s-border-h) !important;
           background: var(--s-accent-dim) !important;
         }
-        .danger-row-hover:hover {
+        .danger-row-hover:hover,
+        .danger-row-hover:focus-visible {
           background: rgba(255, 0, 40, 0.15) !important;
           border-color: var(--s-accent) !important;
         }

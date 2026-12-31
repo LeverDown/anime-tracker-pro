@@ -324,32 +324,39 @@
   font-weight: 900;
   letter-spacing: 0.1em;
   font-size: 11px;
+  cursor: pointer;
   transition: all 0.2s var(--ease-out);
   position: relative;
   overflow: hidden;
 }
 
-.statusBadge:hover {
+.statusBadge:hover,
+.statusBadge:focus-visible {
   border-color: var(--primary-color);
   box-shadow: 0 0 15px var(--glow-border);
   background: var(--glow-chip-bg);
 }
 
 .statusOption {
+  width: 100%;
   padding: 14px 20px;
   font-size: 11px;
   font-weight: 900;
   font-family: var(--font-mono);
   color: var(--text-main);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  text-align: left;
   cursor: pointer;
   transition: all 0.2s var(--ease-out);
   display: flex;
   align-items: center;
   gap: 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
-.statusOption:hover {
+.statusOption:hover,
+.statusOption:focus-visible {
   background: var(--glow-active-bg);
   color: var(--primary-color);
 }

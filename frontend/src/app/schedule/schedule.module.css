@@ -246,3 +246,70 @@
   50% { opacity: 0.8; }
   100% { opacity: 0.6; }
 }
+
+@media (max-width: 900px) {
+  .scheduleGrid {
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+  }
+}
+
+@media (max-width: 768px) {
+  .header {
+    margin-bottom: var(--space-6);
+  }
+
+  .titleArea {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: var(--space-4);
+  }
+
+  .dayNav {
+    flex-wrap: wrap;
+  }
+
+  .dayButton {
+    flex: 1 1 82px;
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+  }
+}
+
+@media (max-width: 640px) {
+  .title {
+    font-size: var(--font-size-xl);
+  }
+
+  .horizontalCard {
+    flex-direction: column;
+    height: auto;
+  }
+
+  .posterSection {
+    width: 100%;
+    height: 180px;
+  }
+
+  .contentSection {
+    padding: var(--space-4);
+  }
+
+  .cardHeader {
+    gap: 8px;
+  }
+
+  .cardFooter {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .tags {
+    flex-wrap: wrap;
+  }
+
+  .emptyState {
+    padding: var(--space-10) var(--space-4);
+  }
+}

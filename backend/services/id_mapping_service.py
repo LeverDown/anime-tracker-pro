@@ -51,8 +51,9 @@ def _get_mapping_row(session, mal_id: int):
 
 
 def _upsert_mapping(session, mal_id: int, anilist_id: Optional[int],
-                    confidence: str, title_romaji: Optional[str] = None) -> None:
-    """Insert or update an id_mapping row."""
+                    confidence: str, title_romaji: Optional[str] = None,
+                    *, commit: bool = False) -> None:
+    """Insert or update an id_mapping row without committing outer savepoints by default."""
     from sqlalchemy import text
     session.execute(text("""
         INSERT INTO id_mapping (mal_id, anilist_id, confidence, title_romaji, last_checked, created_at)
@@ -68,7 +69,8 @@ def _upsert_mapping(session, mal_id: int, anilist_id: Optional[int],
         "confidence": confidence,
         "title_romaji": title_romaji,
     })
-    session.commit()
+    if commit:
+        session.commit()
 
 
 def _fuzzy_similarity(a: str, b: str) -> float:
@@ -227,7 +229,7 @@ def _persist(mal_id: int, anilist_id: Optional[int], confidence: str,
     """Persist a mapping result. Silently swallows DB errors."""
     session = _get_session()
     try:
-        _upsert_mapping(session, mal_id, anilist_id, confidence, title_romaji)
+        _upsert_mapping(session, mal_id, anilist_id, confidence, title_romaji, commit=True)
     except Exception as e:
         logger.error("id_mapping: Failed to persist mapping for MAL %d: %s", mal_id, e)
         session.rollback()

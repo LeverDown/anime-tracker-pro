@@ -2,6 +2,7 @@
 import { useState, useEffect, useContext } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
+import axios from 'axios';
 import api, { BACKEND_URL } from '../../../api/client';
 import { UserProfile } from '../../../api/user';
 import { AuthContext } from '../../AuthContext';
@@ -60,12 +61,27 @@ export default function PublicProfilePage() {
   const username = params?.username as string;
   const auth     = useContext(AuthContext);
   const viewer   = auth?.user;               // currently logged-in user
-  const isOwnProfile = viewer === username;
-
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [profileState, setProfileState] = useState<{
+    targetUsername: string;
+    profile: UserProfile | null;
+    loading: boolean;
+    errorKind: 'none' | 'not_found' | 'error';
+  }>(() => ({
+    targetUsername: username || '',
+    profile: null,
+    loading: Boolean(username),
+    errorKind: 'none',
+  }));
+  const [retryToken, setRetryToken] = useState(0);
   const [toast,   setToast]   = useState('');
   const [cacheBuster] = useState<number>(() => Date.now());
+  const isCurrentTarget = profileState.targetUsername === (username || '');
+  const profile = isCurrentTarget ? profileState.profile : null;
+  const loading = isCurrentTarget ? profileState.loading : Boolean(username);
+  const errorKind = isCurrentTarget ? profileState.errorKind : 'none';
+  const isOwnProfile = Boolean(
+    viewer && (profile?.username || username) && viewer.toLowerCase() === (profile?.username || username).toLowerCase()
+  );
 
   const getFullUrl = (path: string) => {
     if (!path) return '';
@@ -77,14 +93,46 @@ export default function PublicProfilePage() {
 
   useEffect(() => {
     if (!username) return;
-    api.get(`/profile/${username}`)
-      .then(r => setProfile(r.data))
-      .catch(() => setProfile(null))
-      .finally(() => setLoading(false));
-  }, [username]);
+    let active = true;
+    api.get(`/profile/${encodeURIComponent(username)}`)
+      .then(r => {
+        if (!active) return;
+        setProfileState({
+          targetUsername: username,
+          profile: r.data,
+          loading: false,
+          errorKind: 'none',
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        setProfileState({
+          targetUsername: username,
+          profile: null,
+          loading: false,
+          errorKind: status === 404 ? 'not_found' : 'error',
+        });
+      });
+    return () => { active = false; };
+  }, [username, retryToken]);
 
   if (loading) return <div className={styles.container}><div className={styles.skeletonHero} /><div className={styles.skeletonStats} /></div>;
-  if (!profile) return (
+  if (errorKind === 'error') return (
+    <div className={styles.container} style={{ textAlign: 'center', padding: '100px', display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center' }}>
+      <p className={styles.levelLabel}>PROFILE_UPLINK_FAILED // UNABLE TO LOAD PROFILE.</p>
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setProfileState({ targetUsername: username || '', profile: null, loading: true, errorKind: 'none' });
+          setRetryToken((t) => t + 1);
+        }}
+      >
+        RETRY //
+      </Button>
+    </div>
+  );
+  if (!profile || errorKind === 'not_found') return (
     <div className={styles.container} style={{ textAlign: 'center', padding: '100px' }}>
       <p className={styles.levelLabel}>USER_NOT_FOUND // ERROR_404</p>
     </div>
@@ -114,7 +162,10 @@ export default function PublicProfilePage() {
             <span className={styles.titlePrefix}>{"//"}</span> NEURAL_IDENTITY
           </h1>
           <div className={styles.headerMeta}>
-            <span><Activity size={13} color="var(--primary-color)" /> SYS // PUBLIC_PROFILE</span>
+            <span>
+              <Activity size={13} color="var(--primary-color)" /> SYS //{' '}
+              {profile.is_public === false ? 'PRIVATE_PROFILE' : 'PUBLIC_PROFILE'}
+            </span>
             <div className={styles.headerSep} />
             <span>SECTOR // USER_CORE</span>
           </div>

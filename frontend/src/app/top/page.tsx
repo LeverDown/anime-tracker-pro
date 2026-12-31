@@ -20,6 +20,8 @@ function TopContent() {
   const router = useRouter();
   const [results, setResults] = useState<AnimeResult[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
   const [genre, setGenre] = useState('');
   const [year, setYear] = useState<number | ''>('');
   const [page, setPage] = useState(1);
@@ -33,6 +35,7 @@ function TopContent() {
     let isMounted = true;
     const fetchTop = async () => {
       setLoading(true);
+      setError(null);
       try {
         const validPage = isNaN(page) || page < 1 ? 1 : page;
         const params: Record<string, unknown> = { page: validPage };
@@ -45,12 +48,16 @@ function TopContent() {
           setLoading(false);
         }
       } catch {
-        if (isMounted) setLoading(false);
+        if (isMounted) {
+          setResults([]);
+          setError('UPSTREAM_UPLINK_FAILED // UNABLE TO LOAD GLOBAL RANKINGS.');
+          setLoading(false);
+        }
       }
     };
     fetchTop();
     return () => { isMounted = false; };
-  }, [genre, page, year]);
+  }, [genre, page, year, retryToken]);
 
   return (
     <div className={`${styles.container} rds-hatch`}>
@@ -170,6 +177,17 @@ function TopContent() {
           Array.from({ length: 12 }).map((_, i) => (
             <div key={i} style={{ height: '380px', background: 'var(--hud-topbar-bg)', border: '1px solid var(--hud-footer-border)', opacity: 0.3 }} />
           ))
+        ) : error ? (
+          <div style={{ gridColumn: '1 / -1', padding: '80px 24px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--text-dim)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
+            <span>{error}</span>
+            <Button variant="secondary" onClick={() => setRetryToken(t => t + 1)}>
+              RETRY //
+            </Button>
+          </div>
+        ) : results.length === 0 ? (
+          <div style={{ gridColumn: '1 / -1', padding: '80px 24px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--text-dim)' }}>
+            NO_RANKINGS_FOUND // TRY DIFFERENT FILTERS.
+          </div>
         ) : (
           results.map((anime, i) => (
             <div key={anime.mal_id} style={{ position: 'relative' }}>

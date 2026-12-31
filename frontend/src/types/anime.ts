@@ -30,6 +30,8 @@ export interface ExternalLinkData {
 
 export interface Anime {
   mal_id: number;
+  idMal?: number | null;
+  idAniList?: number | null;
   url: string;
   images: AnimeImages;
   title: string;
@@ -95,6 +97,9 @@ export interface Relation {
 export interface CollectionEntry {
   username: string;
   anime_id: number;
+  anilist_id?: number | null;
+  mal_id?: number | null;
+  idMal?: number | null;
   title: string;
   image_url: string;
   status: string;

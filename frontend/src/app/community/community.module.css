@@ -194,3 +194,59 @@
   50% { opacity: 0.4; }
   100% { opacity: 0.2; }
 }
+
+@media (max-width: 768px) {
+  .header {
+    padding: 12px;
+    margin-bottom: var(--space-4);
+  }
+
+  .title {
+    font-size: 18px;
+  }
+
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .toolbar button {
+    min-height: 44px;
+  }
+
+  .feedContainer {
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .activityCard {
+    padding: var(--space-4);
+  }
+
+  .activityLayout {
+    gap: var(--space-3);
+  }
+
+  .headerRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .actionLabel {
+    margin-left: 0;
+    display: block;
+    margin-top: 2px;
+  }
+}
+
+@media (max-width: 480px) {
+  .avatar {
+    width: 36px;
+    height: 36px;
+    font-size: 14px;
+  }
+
+  .emptyState {
+    padding: 48px 16px;
+  }
+}

@@ -1,20 +1,41 @@
-// This file configures the initialization of Sentry on the client.
-// The added config here will be used whenever a users loads a page in their browser.
-// https://docs.sentry.io/platforms/javascript/guides/nextjs/
+// Client-side Sentry initialization (Next.js instrumentation-client)
 
 import * as Sentry from "@sentry/nextjs";
+import { parseSentrySampleRate, scrubSentryEvent } from "./lib/sentryScrubber";
 
-Sentry.init({
-  dsn: "https://03aac11f903162caf4cd87f3447dca86@o4511313609359360.ingest.us.sentry.io/4511313610473472",
+const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
-  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-  tracesSampleRate: 1,
-  // Enable logs to be sent to Sentry
-  enableLogs: true,
-
-  // Enable sending user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
-});
+if (dsn) {
+  Sentry.init({
+    dsn,
+    tracesSampleRate: parseSentrySampleRate(
+      process.env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE,
+      0.1
+    ),
+    sendDefaultPii: false,
+    enableLogs: false,
+    replaysSessionSampleRate: parseSentrySampleRate(
+      process.env.NEXT_PUBLIC_SENTRY_REPLAYS_SESSION_SAMPLE_RATE,
+      0.05
+    ),
+    replaysOnErrorSampleRate: parseSentrySampleRate(
+      process.env.NEXT_PUBLIC_SENTRY_REPLAYS_ERROR_SAMPLE_RATE,
+      0.25
+    ),
+    integrations: [
+      Sentry.replayIntegration({
+        maskAllText: true,
+        maskAllInputs: true,
+        blockAllMedia: true,
+      }),
+    ],
+    beforeSend(event) {
+      return scrubSentryEvent(event as unknown as Record<string, unknown>) as unknown as typeof event;
+    },
+    beforeSendTransaction(event) {
+      return scrubSentryEvent(event as unknown as Record<string, unknown>) as unknown as typeof event;
+    },
+  });
+}
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

@@ -137,15 +137,16 @@ export default function SchedulePage(): JSX.Element {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--bg-deep)' }}>
       {/* ── Tactical Uplink Header ─────────────────────────────────────── */}
       <header style={{ 
-        padding: '10px 20px', 
+        padding: '10px 16px', 
         borderBottom: '1px solid var(--glow-border)',
         display: 'flex', 
+        flexWrap: 'wrap',
         justifyContent: 'space-between', 
         alignItems: 'center',
         background: 'rgba(5, 5, 8, 0.4)',
         backdropFilter: 'blur(10px)',
         zIndex: 10,
-        gap: '12px',
+        gap: '8px 12px',
       }}>
         <div 
           suppressHydrationWarning
@@ -249,7 +250,7 @@ export default function SchedulePage(): JSX.Element {
             >
               {airing.map((item, idx) => (
                 <DataPacket 
-                  key={item.id_mal || item.id}
+                  key={`${item.id_mal || item.id}-${item.airing_at}-${idx}`}
                   {...mapToDataPacket(item)}
                   index={idx}
                 />

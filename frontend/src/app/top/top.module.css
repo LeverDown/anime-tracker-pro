@@ -114,3 +114,62 @@
   color: var(--primary-color);
   box-shadow: 0 0 15px var(--glow-border);
 }
+
+@media (max-width: 1100px) {
+  .resultsGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .header {
+    padding: 12px;
+    margin-bottom: var(--space-4);
+  }
+
+  .headerTop {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .sectorInfo {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .controls {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .resultsGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .title {
+    font-size: 18px;
+  }
+
+  .resultsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filterChip {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+
+  .pagination {
+    gap: 12px;
+    padding: 16px 8px;
+    margin-top: 28px;
+    flex-wrap: wrap;
+  }
+
+  .pagination > button {
+    min-height: 44px;
+  }
+}

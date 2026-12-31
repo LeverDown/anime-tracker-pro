@@ -1,63 +1,61 @@
 "use client";
-import React, { useState, useEffect, useContext, JSX } from 'react';
+import React, { JSX } from 'react';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { Users, MessageSquare, Heart, Share2, Activity } from 'lucide-react';
-import { AuthContext } from '../AuthContext';
+import { Users, RefreshCw } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import api from '../../api/client';
-import { Button, Card } from '../../components/UI';
+import { Button } from '../../components/UI';
+import { useMounted } from '@/hooks/useIsomorphicLayoutEffect';
 import styles from './community.module.css';
-
-/* eslint-disable react-hooks/set-state-in-effect */
 
 interface CommunityActivity {
   username: string;
   action: string;
   anime_title: string;
-  anime_id: number;
-  timestamp: string;
+  anime_id: number | null;
+  timestamp: string | null;
 }
 
-/**
- * CommunityPage Protocol
- * Enforces RDS naming consistency, token synchronization, and payload safety.
- */
 export default function CommunityPage(): JSX.Element {
-  const auth = useContext(AuthContext);
-  const user = auth?.user;
-  
-  const [mounted, setMounted] = useState<boolean>(false);
-  const [activities, setActivities] = useState<CommunityActivity[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (!mounted) return;
-    setLoading(false);
-  }, [mounted]);
+  const mounted = useMounted();
+  const {
+    data: activities = [],
+    isPending: loading,
+    isError: error,
+    isFetching,
+    refetch,
+  } = useQuery({
+    queryKey: ['community', 'feed'],
+    queryFn: async () => {
+      const res = await api.get<{ data: CommunityActivity[] }>('/community/feed');
+      return res.data?.data ?? [];
+    },
+    enabled: mounted,
+  });
 
   if (!mounted) return <div className={styles.skeletonCard} />;
 
   return (
     <div className={`${styles.container} rds-hatch`}>
       <header className={styles.header}>
-        <div className={styles.headerTop} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className={styles.headerTop} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', justifyContent: 'space-between', alignItems: 'center' }}>
           <h1 className={styles.title}>
             <span className={styles.titlePrefix}>{"//"}</span> COMMUNITY_HUB
           </h1>
           <div style={{ display: 'flex', gap: '16px', fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--text-dim)', letterSpacing: '0.1em' }}>
-            <span><Activity size={14} color="var(--primary-color)" /> SYS // LIVE_STREAM</span>
-            <span><Users size={14} /> SECTOR // GLOBAL_INTEL</span>
+            <span><Users size={14} /> SECTOR // PUBLIC_ACTIVITY</span>
           </div>
         </div>
 
         <div className={styles.toolbar}>
           <div className={styles.toolbarLabel}>
-            INTEL_STATUS // NOMINAL
+            INTEL_STATUS // {loading ? 'SYNCING...' : error ? 'OFFLINE' : `${activities.length} EVENTS`}
           </div>
           <div style={{ flex: 1 }} />
+          <Button variant="secondary" onClick={() => refetch()} disabled={isFetching} icon={<RefreshCw size={12} />}>
+            {isFetching ? 'REFRESHING...' : 'REFRESH //'}
+          </Button>
         </div>
       </header>
 
@@ -66,51 +64,58 @@ export default function CommunityPage(): JSX.Element {
           Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className={styles.skeletonCard} />
           ))
+        ) : error ? (
+          <div className={styles.emptyState} style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center' }}>
+            <p className={styles.emptyText} style={{ color: 'var(--accent-crimson, #ef4444)' }}>
+              COMMUNITY_UPLINK_FAILED // UNABLE TO LOAD PUBLIC FEED.
+            </p>
+            <Button variant="secondary" onClick={() => refetch()} disabled={isFetching}>
+              {isFetching ? 'RETRYING...' : 'RETRY //'}
+            </Button>
+          </div>
         ) : activities.length === 0 ? (
           <div className={styles.emptyState}>
-            <p className={styles.emptyText}>NO RECENT ACTIVITY DETECTED IN THE SECTOR.</p>
+            <p className={styles.emptyText}>NO RECENT PUBLIC ACTIVITY DETECTED IN THE SECTOR.</p>
           </div>
         ) : (
           activities.map((act, i) => (
             <motion.div
-              key={`${act.timestamp}-${i}`}
+              key={`${act.username}-${act.anime_id ?? 'na'}-${act.timestamp ?? i}`}
               initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.05 }}
+              transition={{ delay: i * 0.03 }}
             >
               <div className={styles.activityCard}>
                 <div className={styles.activityLayout}>
-                  <div className={styles.avatar}>
+                  <Link href={`/profile/${encodeURIComponent(act.username)}`} className={styles.avatar}>
                     {act.username ? act.username[0].toUpperCase() : '?'}
-                  </div>
+                  </Link>
                   <div className={styles.mainContent}>
                     <div className={styles.headerRow}>
                       <div>
-                        <span className={styles.userLabel}>{act.username}</span>
+                        <Link href={`/profile/${encodeURIComponent(act.username)}`} className={styles.userLabel}>
+                          {act.username}
+                        </Link>
                         <span className={styles.actionLabel}>
                           {act.action?.toUpperCase()}
                         </span>
                       </div>
-                      <span className={styles.timestamp}>
-                        SYNC_TIME // {new Date(act.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
-                    
-                    <div className={styles.subjectPanel}>
-                      <span className={styles.subjectTitle}>{act.anime_title?.toUpperCase()}</span>
+                      {act.timestamp && (
+                        <span className={styles.timestamp}>
+                          SYNC_TIME // {new Date(act.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      )}
                     </div>
 
-                    <div className={styles.engagement}>
-                      <button className={styles.engagementButton}>
-                        <Heart size={14} /> 12
-                      </button>
-                      <button className={styles.engagementButton}>
-                        <MessageSquare size={14} /> 4
-                      </button>
-                      <button className={styles.engagementButton}>
-                        <Share2 size={14} />
-                      </button>
-                    </div>
+                    {act.anime_id ? (
+                      <Link href={`/anime/${act.anime_id}`} className={styles.subjectPanel} style={{ display: 'block', textDecoration: 'none' }}>
+                        <span className={styles.subjectTitle}>{act.anime_title?.toUpperCase()}</span>
+                      </Link>
+                    ) : (
+                      <div className={styles.subjectPanel}>
+                        <span className={styles.subjectTitle}>{act.anime_title?.toUpperCase()}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

@@ -151,6 +151,7 @@ export default function LoginPage(): JSX.Element {
               <div
                 className={notice.tone === 'error' ? styles.error : styles.success}
                 role={notice.tone === 'error' ? 'alert' : 'status'}
+                aria-live="polite"
               >
                 {notice.tone === 'error'
                   ? <CircleAlert size={18} aria-hidden="true" />
@@ -168,6 +169,8 @@ export default function LoginPage(): JSX.Element {
                 autoComplete="username"
                 autoCapitalize="none"
                 spellCheck={false}
+                required
+                aria-invalid={notice?.tone === 'error' ? true : undefined}
                 placeholder="Your username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -181,7 +184,10 @@ export default function LoginPage(): JSX.Element {
                   id="email"
                   name="email"
                   type="email"
+                  inputMode="email"
                   autoComplete="email"
+                  required
+                  aria-invalid={notice?.tone === 'error' ? true : undefined}
                   placeholder="you@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -197,6 +203,8 @@ export default function LoginPage(): JSX.Element {
                   name="password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={isRegister ? 'new-password' : 'current-password'}
+                  required
+                  aria-invalid={notice?.tone === 'error' ? true : undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -204,6 +212,7 @@ export default function LoginPage(): JSX.Element {
                   type="button"
                   className={styles.reveal}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
                   onClick={() => setShowPassword(!showPassword)}
                 >
                   {showPassword ? 'Hide' : 'Show'}

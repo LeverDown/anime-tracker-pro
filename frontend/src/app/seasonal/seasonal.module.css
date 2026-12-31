@@ -112,3 +112,45 @@
 .skeletonPulse {
   animation: pulse 2s infinite;
 }
+
+@media (max-width: 768px) {
+  .container {
+    padding: var(--space-4);
+  }
+
+  .header {
+    margin-bottom: var(--space-6);
+  }
+
+  .title {
+    font-size: var(--font-size-2xl);
+    margin-bottom: var(--space-4);
+  }
+
+  .filterGroup {
+    flex-wrap: wrap;
+  }
+
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+
+  .imageWrapper {
+    height: 260px;
+  }
+}
+
+@media (max-width: 480px) {
+  .container {
+    padding: var(--space-3);
+  }
+
+  .grid {
+    gap: var(--space-3);
+  }
+
+  .imageWrapper {
+    height: 220px;
+  }
+}

@@ -6,7 +6,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Compass, Trophy, Calendar, 
   Library, Bell, LogOut, Activity, Sparkles,
-  Users, BarChart3, Settings as SettingsIcon, Dices, ChevronDown, User
+  Users, BarChart3, Settings as SettingsIcon, Dices, ChevronDown, User,
+  Menu, X
 } from 'lucide-react';
 import { AuthContext } from '../../app/AuthContext';
 import { Button } from '../UI';
@@ -36,9 +37,11 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
   const mounted = useMounted();
   const [showBellPanel,       setShowBellPanel]       = useState<boolean>(false);
   const [showProfileDropdown, setShowProfileDropdown] = useState<boolean>(false);
+  const [showMobileMenu,      setShowMobileMenu]      = useState<boolean>(false);
 
-  const profileRef = useRef<HTMLDivElement>(null);
-  const bellRef    = useRef<HTMLDivElement>(null);
+  const profileRef    = useRef<HTMLDivElement>(null);
+  const bellRef       = useRef<HTMLDivElement>(null);
+  const mobileNavRef  = useRef<HTMLDivElement>(null);
 
   const [profilePfp, setProfilePfp] = useState<string | undefined>(undefined);
 
@@ -65,6 +68,9 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
       if (bellRef.current && !bellRef.current.contains(event.target as Node)) {
         setShowBellPanel(false);
       }
+      if (mobileNavRef.current && !mobileNavRef.current.contains(event.target as Node)) {
+        setShowMobileMenu(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
 
@@ -72,6 +78,7 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
       if (e.key === 'Escape') {
         setShowBellPanel(false);
         setShowProfileDropdown(false);
+        setShowMobileMenu(false);
       }
     };
     document.addEventListener('keydown', handleEsc);
@@ -83,8 +90,8 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
   }, []);
 
   const logout = (): void => {
-    auth?.logout?.();
     setShowProfileDropdown(false);
+    void auth?.logout?.();
   };
 
   const handleBellClick = () => {
@@ -141,13 +148,15 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
         ))}
       </div>
 
-      <div className={styles.userActions}>
+      <div className={styles.userActions} ref={mobileNavRef}>
         {user ? (
           <>
             {/* ── Airing Bell ──────────────────────────────────────── */}
             <div className={styles.notifWrapper} ref={bellRef}>
               <Button
                 variant="ghost"
+                aria-label="Airing alerts"
+                aria-expanded={showBellPanel}
                 onClick={handleBellClick}
                 icon={
                   <div style={{ position: 'relative', display: 'flex' }}>
@@ -192,7 +201,11 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
 
             {/* ── Profile Dropdown ─────────────────────────────────── */}
             <div style={{ position: 'relative' }} ref={profileRef}>
-              <div 
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={showProfileDropdown}
+                aria-label="Account menu"
                 className={styles.profileButton}
                 onClick={() => setShowProfileDropdown(!showProfileDropdown)}
               >
@@ -213,8 +226,8 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
                   </span>
                 </div>
                 <span className={styles.userName}>{user}</span>
-                <ChevronDown size={14} color="var(--text-dark)" />
-              </div>
+                <ChevronDown size={14} color="var(--text-dark)" aria-hidden="true" />
+              </button>
 
               <AnimatePresence>
                 {showProfileDropdown && (
@@ -273,6 +286,43 @@ export default function Navbar({ user: propUser, pfp_url }: NavbarProps = {}): J
             </Button>
           </Link>
         )}
+
+        <button
+          type="button"
+          className={styles.mobileMenuBtn}
+          aria-label={showMobileMenu ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={showMobileMenu}
+          onClick={() => {
+            setShowMobileMenu((v) => !v);
+            setShowBellPanel(false);
+            setShowProfileDropdown(false);
+          }}
+        >
+          {showMobileMenu ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
+        </button>
+
+        <AnimatePresence>
+          {showMobileMenu && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className={styles.mobileMenu}
+            >
+              {sensors.map((item) => (
+                <Link
+                  key={item.name}
+                  href={item.path}
+                  className={`${styles.mobileNavLink} ${pathname === item.path ? styles.navLinkActive : ''}`}
+                  onClick={() => setShowMobileMenu(false)}
+                >
+                  {item.icon}
+                  {item.name}
+                </Link>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
       {/* Global Navbar Scanline */}
       <div className={styles.scanline} style={{ opacity: 0.03, height: '2px', top: 'auto', bottom: 0 }} />

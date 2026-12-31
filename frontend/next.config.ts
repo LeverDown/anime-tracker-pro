@@ -1,13 +1,27 @@
 import { withSentryConfig } from '@sentry/nextjs';
 import type { NextConfig } from "next";
 
-const backendProxyOrigin = (
+const rawApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim() || '';
+const rawProxyTarget = (
   process.env.BACKEND_PROXY_TARGET ||
-  (process.env.NEXT_PUBLIC_API_URL === '/api' ? process.env.INTERNAL_API_URL : '') ||
+  process.env.INTERNAL_API_URL ||
   ''
-).replace(/\/api\/?$/, '').replace(/\/$/, '');
+).trim();
+
+const backendProxyOrigin = rawProxyTarget
+  .replace(/\/api\/?$/, '')
+  .replace(/\/$/, '');
+
+const requiresProxyRewrite = !rawApiUrl || rawApiUrl.startsWith('/');
+
+if (backendProxyOrigin && !/^https?:\/\//i.test(backendProxyOrigin)) {
+  throw new Error(
+    `Invalid BACKEND_PROXY_TARGET/INTERNAL_API_URL "${rawProxyTarget}": must start with http:// or https://`
+  );
+}
 
 const nextConfig: NextConfig = {
+  output: 'standalone',
   reactCompiler: true,
   images: {
     remotePatterns: [
@@ -18,6 +32,11 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     if (!backendProxyOrigin) {
+      if (process.env.NODE_ENV === 'production' && requiresProxyRewrite) {
+        throw new Error(
+          'Missing BACKEND_PROXY_TARGET (or INTERNAL_API_URL) for Next.js /api and /uploads rewrites.'
+        );
+      }
       return { afterFiles: [] };
     }
     return {

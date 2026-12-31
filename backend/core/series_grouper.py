@@ -244,7 +244,7 @@ def backpropagate_series_name(
 
 
 async def enrich_anime_series(
-    anime_id: int,
+    anilist_id: Optional[int] = None,
     mal_id: Optional[int] = None,
     title: str = "",
 ) -> Optional[str]:
@@ -252,13 +252,11 @@ async def enrich_anime_series(
     Ensure an Anime row has season_year, format, and graph-derived series_name.
     Safe to run inline on POST /api/collection: returns early if already enriched.
     """
-    from database import get_db, Anime
+    from database import get_db, Anime, _find_anime_by_ids
     from anilist import fetch_anilist_media
 
     with get_db() as session:
-        anime = session.query(Anime).filter(
-            (Anime.anilist_id == anime_id) | (Anime.mal_id == (mal_id or anime_id))
-        ).first()
+        anime = _find_anime_by_ids(session, anilist_id=anilist_id, mal_id=mal_id)
         if not anime:
             return None
 
@@ -266,10 +264,19 @@ async def enrich_anime_series(
             return anime.series_name
 
         lookup_mal = anime.mal_id or mal_id
-        media = await fetch_anilist_media(
-            lookup_mal if lookup_mal else anime_id,
-            is_mal=bool(lookup_mal),
-        )
+        lookup_anilist = anime.anilist_id or anilist_id
+        media = None
+        try:
+            if lookup_mal is not None:
+                media = await fetch_anilist_media(lookup_mal, is_mal=True)
+            elif lookup_anilist is not None:
+                media = await fetch_anilist_media(lookup_anilist, is_mal=False)
+            else:
+                return anime.series_name
+        except Exception as exc:
+            logger.warning(f"[series_grouper] fetch_anilist_media failed during enrichment: {exc}")
+            return anime.series_name
+
         if not media:
             return anime.series_name
 

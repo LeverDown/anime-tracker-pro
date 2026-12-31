@@ -75,6 +75,8 @@ export const ChronosSlider: React.FC<ChronosSliderProps> = ({
     alignItems: 'center',
     justifyContent: 'center',
     height: '100%',
+    minHeight: '44px',
+    minWidth: '40px',
     transition: 'all 150ms',
     flexShrink: 0,
     opacity: enabled ? 1 : 0.3,
@@ -86,19 +88,22 @@ export const ChronosSlider: React.FC<ChronosSliderProps> = ({
       borderBottom: 'var(--sector-border)',
       padding: '10px 14px',
       display: 'flex',
+      flexWrap: 'wrap',
       alignItems: 'stretch',
-      gap: '4px',
+      gap: '6px 4px',
       position: 'relative',
-      overflow: 'hidden',
+      overflow: 'visible',
     }}>
       {/* Year back arrow */}
       <button
+        type="button"
+        aria-label={canGoBack ? `Go to ${activeYear - 1}` : 'Cannot go further back'}
         onClick={() => changeYear(-1)}
         disabled={!canGoBack}
         style={arrowStyle(canGoBack)}
         title={canGoBack ? `Go to ${activeYear - 1}` : 'Cannot go further back'}
       >
-        <ChevronLeft size={14} />
+        <ChevronLeft size={14} aria-hidden="true" />
       </button>
 
       {/* Year label */}
@@ -122,16 +127,15 @@ export const ChronosSlider: React.FC<ChronosSliderProps> = ({
 
       {/* Forward arrow */}
       <button
+        type="button"
+        aria-label={canGoForward ? `Go to ${activeYear + 1}` : 'Cannot navigate to future seasons'}
         onClick={() => changeYear(1)}
         disabled={!canGoForward}
         style={arrowStyle(canGoForward)}
         title={canGoForward ? `Go to ${activeYear + 1}` : 'Cannot navigate to future seasons'}
       >
-        <ChevronRight size={14} />
+        <ChevronRight size={14} aria-hidden="true" />
       </button>
-
-      {/* Divider */}
-      <div style={{ width: '1px', background: 'var(--hud-footer-border)', margin: '0 4px', flexShrink: 0 }} />
 
       {/* Season tabs */}
       <AnimatePresence mode="wait" custom={direction}>
@@ -144,20 +148,24 @@ export const ChronosSlider: React.FC<ChronosSliderProps> = ({
           exit="exit"
           style={{
             display: 'flex',
-            flex: 1,
+            flexWrap: 'wrap',
+            flex: '1 1 240px',
             gap: '4px',
           }}
         >
           {SEASONS.map((season) => {
             const isActive = season === activeSector;
             return (
-              <div
+              <button
                 key={season}
+                type="button"
+                aria-pressed={isActive}
                 onClick={() => handleSeasonClick(season)}
                 className="cseg"
                 style={{
-                  flex: 1,
-                  padding: '7px 4px',
+                  flex: '1 1 76px',
+                  minHeight: '44px',
+                  padding: '7px 6px',
                   textAlign: 'center' as const,
                   border: '1px solid transparent',
                   borderRadius: 0,
@@ -195,7 +203,7 @@ export const ChronosSlider: React.FC<ChronosSliderProps> = ({
                     transition={{ duration: dur(0.2), ease: 'easeOut' }}
                   />
                 )}
-              </div>
+              </button>
             );
           })}
         </motion.div>

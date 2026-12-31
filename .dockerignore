@@ -5,3 +5,5 @@ __pycache__/
 .git/
 .pytest_cache/
 backend/uploads/
+backend/scratch*.py
+scratch*.py

@@ -9,6 +9,7 @@ export async function proxy(request: NextRequest) {
   if (
     request.nextUrl.pathname === '/' ||
     request.nextUrl.pathname.startsWith('/register') ||
+    request.nextUrl.pathname.startsWith('/profile/') ||
     request.nextUrl.pathname.startsWith('/api/') ||
     request.nextUrl.pathname.startsWith('/uploads/') ||
     request.nextUrl.pathname.startsWith('/posters/')
@@ -63,6 +64,6 @@ export default proxy;
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|map|txt|xml|json|woff|woff2|ttf|eot)$).*)',
   ],
 };

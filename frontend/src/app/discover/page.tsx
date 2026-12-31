@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useContext, JSX } from 'react';
+import React, { useState, useEffect, useContext, JSX } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   TrendingUp, Sparkles,
@@ -44,6 +44,7 @@ function DiscoverContent(): JSX.Element {
     if (typeof window === 'undefined') return '';
     return new URLSearchParams(window.location.search).get('q') || '';
   });
+  const [debouncedQuery, setDebouncedQuery] = useState<string>(query);
   const [mode, setMode] = useState<'top' | 'search' | 'foryou' | 'score'>(() => {
     if (typeof window === 'undefined') return 'top';
     return new URLSearchParams(window.location.search).get('q') ? 'search' : 'top';
@@ -52,8 +53,16 @@ function DiscoverContent(): JSX.Element {
   const [page, setPage] = useState<number>(1);
   const [showGenreMenu, setShowGenreMenu] = useState<boolean>(false);
   const [activeQuickId, setActiveQuickId] = useState<number | null>(null);
+  const [saveFeedback, setSaveFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
 
-  const { data: animeData, isPending: loading } = useDiscoverAnime(mode, query, genre, page, user);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(query);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const { data: animeData, isPending: loading, isError, isFetching, refetch } = useDiscoverAnime(mode, debouncedQuery, genre, page, user);
   const results = animeData?.data || [];
 
   const { mutate: saveToCollection } = useSaveToCollection();
@@ -61,23 +70,21 @@ function DiscoverContent(): JSX.Element {
 
   const handleQuickSave = (anime: AnimeResult, status: string) => {
     if (!user) return;
+    setSaveFeedback(null);
     saveToCollection({
       username: user,
-      anime_id: anime.mal_id,
-      title: anime.title,
-      image_url: anime.images.jpg.large_image_url || anime.images.jpg.image_url,
+      anilist_id: anime.idAniList ?? null,
+      mal_id: anime.idMal ?? (anime.idAniList ? null : anime.mal_id ?? null),
       status: status,
-      score: 0,
-      episodes: anime.episodes || 0,
-      genres: '',
-      idMal: anime.mal_id
     }, {
       onSuccess: () => {
         setActiveQuickId(null);
-        // Invalidate all discover list queries so FOR YOU results
-        // reflect the updated collection on the next fetch
+        setSaveFeedback({ tone: 'success', message: `${anime.title_english || anime.title} saved (${status}).` });
         queryClient.invalidateQueries({ queryKey: animeKeys.lists() });
-      }
+      },
+      onError: () => {
+        setSaveFeedback({ tone: 'error', message: `Failed to save ${anime.title_english || anime.title}. Please try again.` });
+      },
     });
   };
 
@@ -119,14 +126,14 @@ function DiscoverContent(): JSX.Element {
 
           <span className={styles.categoryLabel}>MODE//</span>
           <div className={styles.hubActions} style={{ display: 'flex', gap: '8px' }}>
-            <button className={`${styles.chip} ${mode === 'top' ? styles.chipActive : ''}`} onClick={() => { setMode('top'); setQuery(''); setPage(1); }}>
+            <button className={`${styles.chip} ${mode === 'top' ? styles.chipActive : ''}`} onClick={() => { setMode('top'); setQuery(''); setDebouncedQuery(''); setPage(1); }}>
               <TrendingUp size={12} /> TRENDING
             </button>
-            <button className={`${styles.chip} ${mode === 'score' ? styles.chipActive : ''}`} onClick={() => { setMode('score'); setQuery(''); setPage(1); }}>
+            <button className={`${styles.chip} ${mode === 'score' ? styles.chipActive : ''}`} onClick={() => { setMode('score'); setQuery(''); setDebouncedQuery(''); setPage(1); }}>
               <Filter size={12} /> TOP RATED
             </button>
             {user && (
-              <button className={`${styles.chip} ${mode === 'foryou' ? styles.chipActive : ''}`} onClick={() => { setMode('foryou'); setQuery(''); setPage(1); }}>
+              <button className={`${styles.chip} ${mode === 'foryou' ? styles.chipActive : ''}`} onClick={() => { setMode('foryou'); setQuery(''); setDebouncedQuery(''); setPage(1); }}>
                 <Sparkles size={12} /> FOR YOU
               </button>
             )}
@@ -159,9 +166,38 @@ function DiscoverContent(): JSX.Element {
         </motion.div>
       </motion.header>
 
+      {saveFeedback && (
+        <div
+          role="status"
+          style={{
+            margin: '12px 0',
+            padding: '10px 14px',
+            border: `1px solid ${saveFeedback.tone === 'error' ? 'var(--danger)' : 'var(--primary-color)'}`,
+            background: 'var(--hud-topbar-bg)',
+            fontFamily: 'var(--font-mono)',
+            fontSize: '11px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <span>{saveFeedback.message}</span>
+          <button type="button" onClick={() => setSaveFeedback(null)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}>
+            <X size={12} />
+          </button>
+        </div>
+      )}
+
       <motion.div className={styles.resultsGrid} variants={seasonalGridVariants} initial="hidden" animate="visible">
         {loading ? (
           <SkeletonHUD />
+        ) : isError ? (
+          <div style={{ gridColumn: 'span 6', padding: '80px 24px', textAlign: 'center', color: 'var(--text-dim)', fontSize: '11px', fontFamily: 'var(--font-mono)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
+            <span>UPSTREAM_UPLINK_FAILED // UNABLE TO LOAD DISCOVERY RESULTS.</span>
+            <Button variant="secondary" onClick={() => refetch()} disabled={isFetching}>
+              {isFetching ? 'RETRYING...' : 'RETRY //'}
+            </Button>
+          </div>
         ) : results.length > 0 ? (
           results.map((anime, idx) => (
             <div key={anime.mal_id} className={styles.cardWrapper}>

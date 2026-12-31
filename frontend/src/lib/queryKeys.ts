@@ -7,7 +7,7 @@ export const queryKeys = {
     stats: () => ['backlog', 'stats'] as const,
   },
   user: {
-    preferences: () => ['user', 'preferences'] as const,
+    preferences: (username?: string | null) => ['user', 'preferences', (username || '').toLowerCase()] as const,
     profile: (username: string) => ['user', 'profile', username] as const,
     theme: (username: string) => ['user', 'theme', username] as const,
   },

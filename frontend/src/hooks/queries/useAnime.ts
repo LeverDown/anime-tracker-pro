@@ -16,7 +16,7 @@ export const animeKeys = {
 export function useDiscoverAnime(mode: string, query: string, genre: string, page: number, username?: string | null) {
   return useQuery({
     queryKey: animeKeys.list({ mode, query, genre, page, username }),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       let endpoint = "/anime/discover";
       const params: Record<string, unknown> = { page, genre, perPage: 50, mode };
       
@@ -27,7 +27,7 @@ export function useDiscoverAnime(mode: string, query: string, genre: string, pag
         params.query = query;
       }
 
-      const { data } = await api.get(endpoint, { params });
+      const { data } = await api.get(endpoint, { params, signal });
       return data as { data: AnimeResult[]; pageInfo: PageInfo };
     },
     staleTime: 5 * 60 * 1000, // 5 minutes
